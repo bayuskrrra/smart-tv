@@ -1,4 +1,4 @@
-import { makeWASocket, useMultiFileAuthState, DisconnectReason, delay } from '@whiskeysockets/baileys';
+import { makeWASocket, useMultiFileAuthState, DisconnectReason, delay, fetchLatestBaileysVersion } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import fs from 'fs';
@@ -6,6 +6,13 @@ import path from 'path';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import config from '../config/index.js';
+import {
+  getChatbotConfig,
+  getActiveSession,
+  createOrRefreshSession,
+  touchSession,
+  deleteSession,
+} from './chatbotConfig.service.js';
 
 const prisma = new PrismaClient();
 
@@ -50,8 +57,16 @@ export async function startWhatsAppBot() {
 
   try {
     const { state, saveCreds } = await useMultiFileAuthState('./wa-auth-state');
+    let waVersion;
+    try {
+      const { version } = await fetchLatestBaileysVersion();
+      waVersion = version;
+    } catch (e) {
+      console.warn('[WhatsApp] Could not fetch latest Baileys version, using default:', e.message);
+    }
 
     sock = makeWASocket({
+      ...(waVersion ? { version: waVersion } : {}),
       auth: state,
       logger,
       printQRInTerminal: true,
@@ -83,11 +98,12 @@ export async function startWhatsAppBot() {
       }
 
       if (connection === 'close') {
-        const shouldReconnect =
-          lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
         console.log(
           '[WhatsApp] Connection closed.',
+          statusCode ? `(status: ${statusCode})` : '',
           shouldReconnect ? 'Reconnecting...' : 'Logged out. Delete wa-auth-state/ and restart.'
         );
 
@@ -801,52 +817,125 @@ function getCleanPhone(jid) {
 // Private Message Handler (User Commands & Wizard)
 // ============================================================
 
+function findMatchingMenuItem(menus, lowerText) {
+  for (const item of menus) {
+    if (!item.isActive) continue;
+    const kw = item.keyword.toLowerCase().trim();
+    const aliasList = (item.aliases || '')
+      .split(',')
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean);
+    const allTriggers = [kw, ...aliasList];
+
+    if (allTriggers.includes(lowerText)) {
+      return item;
+    }
+
+    if (['BUILTIN_LOGIN', 'BUILTIN_DAFTAR'].includes(item.actionType)) {
+      if (allTriggers.some((t) => lowerText.startsWith(`${t} `))) {
+        return item;
+      }
+    }
+  }
+  return null;
+}
+
+async function sendLoginRequiredPrompt(jid) {
+  return sendMessageToJid(
+    jid,
+    `🔒 *Sesi Login Diperlukan*\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `Anda harus login terlebih dahulu sebelum mengakses menu chatbot.\n\n` +
+      `🔐 Ketik *login* untuk masuk dengan akun Anda\n` +
+      `📝 Ketik *daftar* jika Anda belum memiliki akun`
+  );
+}
+
 async function handlePrivateMessage(msg, jid, text, pushName = '') {
   const lowerText = text.toLowerCase().trim();
+  const { settings, menus } = await getChatbotConfig();
 
-  // Command: batal
+  // Command: batal (always allowed)
   if (['batal', '/batal', 'cancel', '/cancel'].includes(lowerText)) {
     waUserStates.delete(jid);
     return sendMessageToJid(jid, `🚫 Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
   }
 
-  // Check wizard state first (interactive input)
+  // Check wizard / auth input state first
   const state = waUserStates.get(jid);
   if (state) {
-    if (state.step === 'REGISTRATION') {
-      return handleRegistrationInput(jid, text, state);
+    if (state.step === 'LOGIN_IDENTIFIER' || state.step === 'LOGIN_PASSWORD') {
+      return handleLoginInput(jid, text, state, settings, menus);
     }
-    return handleWizardInput(jid, text, state);
+    if (state.step === 'REGISTRATION_NAME' || state.step === 'REGISTRATION_PASSWORD') {
+      return handleRegistrationInput(jid, text, state, settings, menus);
+    }
+    return handleWizardInput(jid, text, state, settings);
+  }
+
+  // Check active session
+  const session = await getActiveSession(jid);
+  if (session) {
+    await touchSession(jid, settings.sessionTimeoutMinutes);
   }
 
   // Command: menu / help / halo / start
   if (['menu', 'help', 'halo', 'hai', 'hi', 'start', '/start', '/help', '/menu'].includes(lowerText)) {
-    return handleMenuCommand(jid);
+    if (settings.requireLogin && !session) {
+      return sendLoginRequiredPrompt(jid);
+    }
+    return handleMenuCommand(jid, settings, menus, session?.user);
   }
 
-  // Command: daftar / register
+  // Match dynamic menu item
+  const matchedMenu = findMatchingMenuItem(menus, lowerText);
+  if (matchedMenu) {
+    if (settings.requireLogin && matchedMenu.requiresAuth && !session) {
+      return sendLoginRequiredPrompt(jid);
+    }
+
+    switch (matchedMenu.actionType) {
+      case 'BUILTIN_LOGIN':
+        return handleLoginCommand(jid, text, settings, menus);
+      case 'BUILTIN_LOGOUT':
+        return handleLogoutCommand(jid);
+      case 'BUILTIN_DAFTAR':
+        return handleRegisterCommand(jid, text, pushName, settings, menus);
+      case 'BUILTIN_TV':
+        return handleTvCommand(jid);
+      case 'BUILTIN_PINJAM':
+        return handlePinjamCommand(jid, session?.user);
+      case 'BUILTIN_STATUS':
+        return handleStatusCommand(jid, session?.user);
+      case 'BUILTIN_BATAL':
+        waUserStates.delete(jid);
+        return sendMessageToJid(jid, `🚫 Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
+      case 'CUSTOM_TEXT':
+      default:
+        return sendMessageToJid(jid, matchedMenu.responseText || 'Menu belum memiliki isi balasan.');
+    }
+  }
+
+  // Fallback for login / daftar / logout even if disabled from menu list
+  if (lowerText === 'login' || lowerText.startsWith('login ')) {
+    return handleLoginCommand(jid, text, settings, menus);
+  }
+  if (['logout', '/logout', 'keluar'].includes(lowerText)) {
+    return handleLogoutCommand(jid);
+  }
   if (lowerText.startsWith('daftar') || lowerText.startsWith('register') || lowerText.startsWith('/daftar')) {
-    return handleRegisterCommand(jid, text, pushName, msg);
+    return handleRegisterCommand(jid, text, pushName, settings, menus);
   }
 
-  // Command: tv
-  if (['tv', '/tv', 'list tv', 'daftar tv'].includes(lowerText)) {
-    return handleTvCommand(jid);
-  }
-
-  // Command: status
-  if (['status', '/status', 'cek status', 'cek'].includes(lowerText)) {
-    return handleStatusCommand(jid);
-  }
-
-  // Command: pinjam
-  if (['pinjam', '/pinjam', 'booking', '/booking'].includes(lowerText)) {
-    return handlePinjamCommand(jid);
+  if (settings.requireLogin && !session) {
+    return sendLoginRequiredPrompt(jid);
   }
 
   // Default response
-  return sendMessageToJid(jid,
-    `🤖 Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.`
+  return sendMessageToJid(
+    jid,
+    settings.unknownCommandText ||
+      `🤖 Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.`
   );
 }
 
@@ -854,115 +943,262 @@ async function handlePrivateMessage(msg, jid, text, pushName = '') {
 // Command Handlers
 // ============================================================
 
-async function handleMenuCommand(jid) {
-  const menu =
-    `📺 *Bot Peminjaman Smart TV*\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Sistem ini memudahkan Anda mengecek ketersediaan Smart TV dan melakukan peminjaman langsung dari WhatsApp.\n\n` +
-    `📌 *Perintah Tersedia:*\n\n` +
-    `▶️ *daftar* — Pendaftaran / ubah nama peminjam\n` +
-    `▶️ *tv* — Cek daftar Smart TV & jadwal pemakaian\n` +
-    `▶️ *pinjam* — Ajukan peminjaman Smart TV\n` +
-    `▶️ *status* — Cek status peminjaman aktif Anda\n` +
-    `▶️ *batal* — Batalkan proses peminjaman\n\n` +
-    `_Ketik *daftar* atau *pinjam* untuk memulai._`;
+async function handleMenuCommand(jid, settings, menus, user = null) {
+  const activeMenus = (menus || []).filter((m) => m.isActive);
+  let menu = `${settings.botTitle}\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+  if (user) {
+    menu += `👤 Login sebagai: *${user.nama}*\n\n`;
+  }
+
+  if (settings.welcomeText) {
+    menu += `${settings.welcomeText}\n\n`;
+  }
+
+  menu += `📌 *Perintah Tersedia:*\n\n`;
+  for (const item of activeMenus) {
+    menu += `${item.emoji || '▶️'} *${item.keyword}* — ${item.label}\n`;
+  }
+
+  if (settings.footerText) {
+    menu += `\n${settings.footerText}`;
+  }
 
   return sendMessageToJid(jid, menu);
 }
 
-async function handleRegisterCommand(jid, text, pushName, msg) {
-  // Check if user provided name directly: e.g. "daftar Bayu Sukra"
-  const payload = text.replace(/^(daftar|register|\/daftar|\/register)/i, '').trim();
-  if (payload) {
-    return handleRegistrationInput(jid, payload, { pushName });
-  }
-
-  // Ask for full name
-  waUserStates.set(jid, { step: 'REGISTRATION', pushName });
-
-  const existingUser = await prisma.user.findFirst({
-    where: { whatsappJid: jid },
-  });
-
-  if (existingUser) {
-    return sendMessageToJid(jid,
-      `📝 *Pendaftaran Nama Peminjam*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `Nama peminjam saat ini: *${existingUser.nama}*\n\n` +
-      `Silakan balas pesan ini dengan *Nama Lengkap* Anda jika ingin mengubahnya:\n\n` +
-      `_Contoh:_ *Bayu Sukra*`
+async function handleLoginCommand(jid, text, settings, menus) {
+  const parts = text.trim().split(/\s+/);
+  // Support one-liner: login email/noHp password
+  if (parts.length >= 3) {
+    const identifier = parts[1];
+    const password = parts.slice(2).join(' ');
+    const user = await findUserByIdentifier(identifier);
+    if (!user) {
+      return sendMessageToJid(
+        jid,
+        `❌ Akun dengan Email/No. HP *${identifier}* tidak ditemukan.\nKetik *daftar* untuk membuat akun baru.`
+      );
+    }
+    if (user.isBlacklisted) {
+      return sendMessageToJid(jid, `⛔ Akun Anda sedang diblokir: ${user.blacklistReason || 'Hubungi Admin'}`);
+    }
+    const isValid = await bcrypt.compare(password, user.passwordHash);
+    if (!isValid) {
+      return sendMessageToJid(jid, `❌ Password salah. Silakan coba lagi dengan mengetik *login*.`);
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { whatsappJid: jid },
+    });
+    await createOrRefreshSession(jid, user.id, settings.sessionTimeoutMinutes);
+    await sendMessageToJid(
+      jid,
+      `✅ *Login Berhasil!*\nSelamat datang kembali, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
     );
+    return handleMenuCommand(jid, settings, menus, user);
   }
 
-  return sendMessageToJid(jid,
-    `📝 *Pendaftaran Peminjam Smart TV*\n` +
-    `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `Silakan balas pesan ini dengan *Nama Lengkap* Anda:\n\n` +
-    `_Contoh:_ *Bayu Sukra*`
+  waUserStates.set(jid, { step: 'LOGIN_IDENTIFIER' });
+  return sendMessageToJid(
+    jid,
+    `🔐 *Login Akun Peminjam*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `Silakan masukkan *Email* atau *No. HP* Anda yang terdaftar:\n\n` +
+      `_Ketik *batal* untuk membatalkan._`
   );
 }
 
-async function handleRegistrationInput(jid, text, state) {
-  const nama = text.trim();
-  if (!nama) {
-    return sendMessageToJid(jid, `⚠️ Silakan ketik Nama Lengkap Anda.`);
+async function findUserByIdentifier(identifier) {
+  const trimmed = identifier.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  const phoneVariants = [];
+  if (digits.length >= 8) {
+    phoneVariants.push(digits);
+    if (digits.startsWith('62')) phoneVariants.push('0' + digits.slice(2));
+    else if (digits.startsWith('0')) phoneVariants.push('62' + digits.slice(1));
   }
 
-  const phone = resolvePhoneNumber(jid);
-
-  let phoneVariants = phone ? [phone] : [];
-  if (phone && phone.startsWith('62')) {
-    phoneVariants.push('0' + phone.slice(2));
-  } else if (phone && phone.startsWith('0')) {
-    phoneVariants.push('62' + phone.slice(1));
-  }
-
-  let user = await prisma.user.findFirst({
+  return prisma.user.findFirst({
     where: {
       OR: [
-        { whatsappJid: jid },
-        ...(phoneVariants.length > 0 ? phoneVariants.map((p) => ({ noHp: { contains: p } })) : []),
+        { email: { equals: trimmed, mode: 'insensitive' } },
+        ...phoneVariants.map((p) => ({ noHp: { contains: p } })),
       ],
     },
   });
+}
 
-  if (user) {
-    user = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        nama,
-        whatsappJid: jid,
-        noHp: user.noHp || (phone ? `+${phone}` : null),
-      },
-    });
-  } else {
-    const dummyPassword = await bcrypt.hash('whatsapp123', 10);
-    const uniqueEmail = phone
-      ? `wa_${phone}@whatsapp.app`
-      : `wa_${Date.now()}@whatsapp.app`;
+async function handleLoginInput(jid, text, state, settings, menus) {
+  const input = text.trim();
 
-    user = await prisma.user.create({
-      data: {
-        nama,
-        departemen: 'Umum',
-        noHp: phone ? `+${phone}` : null,
-        email: uniqueEmail,
-        passwordHash: dummyPassword,
-        whatsappJid: jid,
-        role: 'KARYAWAN',
-      },
+  if (state.step === 'LOGIN_IDENTIFIER') {
+    const user = await findUserByIdentifier(input);
+    if (!user) {
+      return sendMessageToJid(
+        jid,
+        `❌ Akun *${input}* tidak ditemukan.\n\nSilakan masukkan kembali *Email* atau *No. HP* yang benar, atau ketik *batal* lalu *daftar* untuk membuat akun baru.`
+      );
+    }
+    if (user.isBlacklisted) {
+      waUserStates.delete(jid);
+      return sendMessageToJid(jid, `⛔ Akun Anda sedang diblokir: ${user.blacklistReason || 'Hubungi Admin'}`);
+    }
+
+    waUserStates.set(jid, {
+      step: 'LOGIN_PASSWORD',
+      userId: user.id,
+      userName: user.nama,
     });
+    return sendMessageToJid(
+      jid,
+      `👤 Akun ditemukan: *${user.nama}*\n\n🔑 Silakan masukkan *Password* Anda:`
+    );
   }
 
-  waUserStates.delete(jid);
+  if (state.step === 'LOGIN_PASSWORD') {
+    const user = await prisma.user.findUnique({ where: { id: state.userId } });
+    if (!user) {
+      waUserStates.delete(jid);
+      return sendMessageToJid(jid, `❌ Terjadi kesalahan. Ketik *login* untuk mencoba lagi.`);
+    }
 
-  return sendMessageToJid(jid,
-    `🎉 *Pendaftaran Berhasil!*\n\n` +
-    `Akun peminjam telah terdaftar:\n` +
-    `👤 *Nama:* ${user.nama}\n` +
-    `📱 *No HP:* ${user.noHp || '-'}\n\n` +
-    `Sekarang Anda bisa langsung ketik *pinjam* untuk mengajukan peminjaman Smart TV! 📺`
+    const isValid = await bcrypt.compare(input, user.passwordHash);
+    if (!isValid) {
+      return sendMessageToJid(
+        jid,
+        `❌ Password salah. Silakan masukkan *Password* yang benar atau ketik *batal*.`
+      );
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { whatsappJid: jid },
+    });
+
+    await createOrRefreshSession(jid, user.id, settings.sessionTimeoutMinutes);
+    waUserStates.delete(jid);
+
+    await sendMessageToJid(
+      jid,
+      `✅ *Login Berhasil!*\nSelamat datang, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
+    );
+    return handleMenuCommand(jid, settings, menus, user);
+  }
+}
+
+async function handleLogoutCommand(jid) {
+  waUserStates.delete(jid);
+  await deleteSession(jid);
+  return sendMessageToJid(
+    jid,
+    `🚪 *Logout Berhasil*\n\nSesi Anda telah diakhiri. Ketik *login* jika ingin masuk kembali.`
   );
+}
+
+async function handleRegisterCommand(jid, text, pushName, settings, menus) {
+  const payload = text.replace(/^(daftar|register|\/daftar|\/register)/i, '').trim();
+  if (payload) {
+    waUserStates.set(jid, { step: 'REGISTRATION_PASSWORD', nama: payload, pushName });
+    return sendMessageToJid(
+      jid,
+      `📝 *Pendaftaran Peminjam Smart TV*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `Nama: *${payload}*\n\n` +
+        `🔑 Sekarang buat *Password* untuk login akun Anda (minimal 4 karakter):`
+    );
+  }
+
+  waUserStates.set(jid, { step: 'REGISTRATION_NAME', pushName });
+
+  return sendMessageToJid(
+    jid,
+    `📝 *Pendaftaran Peminjam Smart TV*\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `Silakan balas pesan ini dengan *Nama Lengkap* Anda:\n\n` +
+      `_Contoh:_ *Bayu Sukra*`
+  );
+}
+
+async function handleRegistrationInput(jid, text, state, settings, menus) {
+  const input = text.trim();
+
+  if (state.step === 'REGISTRATION_NAME') {
+    if (!input || input.length < 2) {
+      return sendMessageToJid(jid, `⚠️ Silakan ketik Nama Lengkap Anda (minimal 2 karakter).`);
+    }
+    waUserStates.set(jid, { step: 'REGISTRATION_PASSWORD', nama: input, pushName: state.pushName });
+    return sendMessageToJid(
+      jid,
+      `👤 Nama: *${input}*\n\n🔑 Silakan buat *Password* untuk akun Anda (minimal 4 karakter):`
+    );
+  }
+
+  if (state.step === 'REGISTRATION_PASSWORD') {
+    if (!input || input.length < 4) {
+      return sendMessageToJid(jid, `⚠️ Password minimal 4 karakter. Silakan ketik ulang password Anda:`);
+    }
+
+    const nama = state.nama;
+    const passwordHash = await bcrypt.hash(input, 10);
+    const phone = resolvePhoneNumber(jid);
+
+    let phoneVariants = phone ? [phone] : [];
+    if (phone && phone.startsWith('62')) {
+      phoneVariants.push('0' + phone.slice(2));
+    } else if (phone && phone.startsWith('0')) {
+      phoneVariants.push('62' + phone.slice(1));
+    }
+
+    let user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { whatsappJid: jid },
+          ...(phoneVariants.length > 0 ? phoneVariants.map((p) => ({ noHp: { contains: p } })) : []),
+        ],
+      },
+    });
+
+    if (user) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          nama,
+          passwordHash,
+          whatsappJid: jid,
+          noHp: user.noHp || (phone ? `+${phone}` : null),
+        },
+      });
+    } else {
+      const uniqueEmail = phone
+        ? `wa_${phone}@whatsapp.app`
+        : `wa_${Date.now()}@whatsapp.app`;
+
+      user = await prisma.user.create({
+        data: {
+          nama,
+          departemen: 'Umum',
+          noHp: phone ? `+${phone}` : null,
+          email: uniqueEmail,
+          passwordHash,
+          whatsappJid: jid,
+          role: 'KARYAWAN',
+        },
+      });
+    }
+
+    waUserStates.delete(jid);
+    await createOrRefreshSession(jid, user.id, settings.sessionTimeoutMinutes);
+
+    await sendMessageToJid(
+      jid,
+      `🎉 *Pendaftaran Berhasil & Login Otomatis!*\n\n` +
+        `Akun peminjam telah terdaftar:\n` +
+        `👤 *Nama:* ${user.nama}\n` +
+        `📱 *No HP:* ${user.noHp || '-'}\n` +
+        `📧 *Email Login:* ${user.email}\n\n` +
+        `Sesi Anda aktif selama *${settings.sessionTimeoutMinutes} menit*.`
+    );
+    return handleMenuCommand(jid, settings, menus, user);
+  }
 }
 
 
@@ -991,14 +1227,14 @@ async function handleTvCommand(jid) {
   return sendMessageToJid(jid, tvMsg);
 }
 
-async function handleStatusCommand(jid) {
-  const user = await prisma.user.findFirst({
+async function handleStatusCommand(jid, sessionUser = null) {
+  const user = sessionUser || (await prisma.user.findFirst({
     where: { whatsappJid: jid },
-  });
+  }));
 
   if (!user) {
     return sendMessageToJid(jid,
-      `⚠️ Akun WhatsApp Anda belum terdaftar.\nKetik *daftar* untuk registrasi otomatis.`
+      `⚠️ Akun WhatsApp Anda belum login atau terdaftar.\nKetik *login* atau *daftar* terlebih dahulu.`
     );
   }
 
@@ -1032,14 +1268,14 @@ async function handleStatusCommand(jid) {
   return sendMessageToJid(jid, statusMsg);
 }
 
-async function handlePinjamCommand(jid) {
-  const user = await prisma.user.findFirst({
+async function handlePinjamCommand(jid, sessionUser = null) {
+  const user = sessionUser || (await prisma.user.findFirst({
     where: { whatsappJid: jid },
-  });
+  }));
 
   if (!user) {
     return sendMessageToJid(jid,
-      `⚠️ *Akun Belum Terdaftar*\n\nKetik *daftar* terlebih dahulu untuk registrasi otomatis.`
+      `⚠️ *Akun Belum Login / Terdaftar*\n\nKetik *login* atau *daftar* terlebih dahulu.`
     );
   }
 
@@ -1063,6 +1299,7 @@ async function handlePinjamCommand(jid) {
 
   waUserStates.set(jid, {
     step: 'SELECT_TV',
+    userId: user.id,
     assets: availableAssets.map((a) => ({ id: a.id, name: a.namaTv, lokasi: a.lokasi })),
   });
 
@@ -1073,7 +1310,7 @@ async function handlePinjamCommand(jid) {
 // Wizard State Machine
 // ============================================================
 
-async function handleWizardInput(jid, text, state) {
+async function handleWizardInput(jid, text, state, settings) {
   const input = text.trim();
 
   switch (state.step) {
@@ -1084,9 +1321,9 @@ async function handleWizardInput(jid, text, state) {
     case 'SELECT_TIME':
       return handleSelectTime(jid, input, state);
     case 'SELECT_DURATION':
-      return handleSelectDuration(jid, input, state);
+      return handleSelectDuration(jid, input, state, settings);
     case 'SELECT_PURPOSE':
-      return handleSelectPurpose(jid, input, state);
+      return handleSelectPurpose(jid, input, state, settings);
     default:
       waUserStates.delete(jid);
       return sendMessageToJid(jid, `⚠️ Session tidak valid. Ketik *pinjam* untuk mulai ulang.`);
@@ -1187,7 +1424,7 @@ async function handleSelectTime(jid, input, state) {
   );
 }
 
-async function handleSelectDuration(jid, input, state) {
+async function handleSelectDuration(jid, input, state, settings) {
   const durationOptions = [1, 2, 4, 8];
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= durationOptions.length) {
@@ -1197,6 +1434,7 @@ async function handleSelectDuration(jid, input, state) {
   const durationHours = durationOptions[idx];
   const timeFormatted = `${String(state.startHour).padStart(2, '0')}:${String(state.startMin).padStart(2, '0')}`;
   const dateLabel = state.dateType === 'tomorrow' ? 'Besok' : state.dateType === 'aftertomorrow' ? 'Lusa' : 'Hari Ini';
+  const purposesList = Array.isArray(settings?.purposes) && settings.purposes.length > 0 ? settings.purposes : PURPOSES;
 
   waUserStates.set(jid, {
     ...state,
@@ -1209,7 +1447,7 @@ async function handleSelectDuration(jid, input, state) {
     `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\nDurasi: *${durationHours} Jam*\n\n` +
     `Pilih keperluan:\n\n`;
 
-  PURPOSES.forEach((p, i) => {
+  purposesList.forEach((p, i) => {
     purposeMsg += `*${i + 1}.* ${p}\n`;
   });
 
@@ -1218,23 +1456,24 @@ async function handleSelectDuration(jid, input, state) {
   return sendMessageToJid(jid, purposeMsg);
 }
 
-async function handleSelectPurpose(jid, input, state) {
+async function handleSelectPurpose(jid, input, state, settings) {
+  const purposesList = Array.isArray(settings?.purposes) && settings.purposes.length > 0 ? settings.purposes : PURPOSES;
   let keperluan;
   const idx = parseInt(input, 10) - 1;
-  if (!isNaN(idx) && idx >= 0 && idx < PURPOSES.length) {
-    keperluan = PURPOSES[idx];
+  if (!isNaN(idx) && idx >= 0 && idx < purposesList.length) {
+    keperluan = purposesList[idx];
   } else {
     keperluan = input; // Custom purpose
   }
 
   // Find user
-  const user = await prisma.user.findFirst({
-    where: { whatsappJid: jid },
-  });
+  const user = state.userId
+    ? await prisma.user.findUnique({ where: { id: state.userId } })
+    : await prisma.user.findFirst({ where: { whatsappJid: jid } });
 
   if (!user) {
     waUserStates.delete(jid);
-    return sendMessageToJid(jid, `❌ Akun tidak ditemukan. Ketik *daftar* untuk registrasi.`);
+    return sendMessageToJid(jid, `❌ Akun tidak ditemukan. Ketik *login* atau *daftar* untuk masuk.`);
   }
 
   // Calculate dates

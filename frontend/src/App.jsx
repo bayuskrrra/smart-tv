@@ -11,6 +11,7 @@ import AssetManagement from './pages/admin/AssetManagement';
 import LoanApproval from './pages/admin/LoanApproval';
 import HandoverPage from './pages/admin/HandoverPage';
 import ReportsPage from './pages/admin/ReportsPage';
+import ChatbotSettingsPage from './pages/admin/ChatbotSettingsPage';
 import SchedulePage from './pages/SchedulePage';
 
 function ProtectedAdminLayout() {
@@ -48,6 +49,7 @@ export default function App() {
               <Route path="/admin/loans" element={<LoanApproval />} />
               <Route path="/admin/handover" element={<HandoverPage />} />
               <Route path="/admin/reports" element={<ReportsPage />} />
+              <Route path="/admin/chatbot" element={<ChatbotSettingsPage />} />
 
               {/* Alias / Redirects */}
               <Route path="/dashboard" element={<Navigate to="/admin/dashboard" replace />} />

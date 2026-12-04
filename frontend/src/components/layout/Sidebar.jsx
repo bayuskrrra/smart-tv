@@ -1,10 +1,8 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { useAuth } from '../../hooks/useAuth';
 import { 
   LayoutDashboard, Calendar, ClipboardCheck, 
-  ArrowLeftRight, FileBarChart, MonitorPlay, X, 
-  ShieldCheck
+  ArrowLeftRight, FileBarChart, MonitorPlay, Bot, X
 } from 'lucide-react';
 
 const adminMenu = [
@@ -14,11 +12,10 @@ const adminMenu = [
   { path: '/admin/loans',     icon: ClipboardCheck,  name: 'Persetujuan' },
   { path: '/admin/handover',  icon: ArrowLeftRight,  name: 'Serah Terima' },
   { path: '/admin/reports',   icon: FileBarChart,    name: 'Laporan Peminjaman' },
+  { path: '/admin/chatbot',   icon: Bot,             name: 'Menu Chatbot' },
 ];
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user } = useAuth();
-
   return (
     <>
       {isOpen && (
@@ -48,24 +45,6 @@ export default function Sidebar({ isOpen, onClose }) {
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
-
-        {/* User Card */}
-        <div className="p-3 border-b border-slate-100">
-          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold text-xs flex-shrink-0">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-800 truncate">{user?.nama || 'Administrator'}</p>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="text-[10px] text-slate-500 font-medium truncate">{user?.departemen || 'IT'}</span>
-                <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-700 font-semibold uppercase">
-                  ADMIN
-                </span>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* Menu Section Label */}

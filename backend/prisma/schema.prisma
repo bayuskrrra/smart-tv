@@ -54,6 +54,7 @@ model User {
   approvedLoans Loan[]         @relation("approver")
   notifications Notification[]
   auditLogs     AuditLog[]
+  chatbotSessions ChatbotSession[]
 
   @@map("users")
 }
@@ -147,4 +148,48 @@ model AuditLog {
   user User @relation(fields: [userId], references: [id])
 
   @@map("audit_logs")
+}
+
+model ChatbotSetting {
+  id                    String   @id @default("default")
+  botTitle              String   @default("📺 *Bot Peminjaman Smart TV*") @map("bot_title")
+  welcomeText           String   @default("Sistem ini memudahkan Anda mengecek ketersediaan Smart TV dan melakukan peminjaman langsung dari WhatsApp.") @map("welcome_text")
+  footerText            String   @default("_Ketik perintah di atas untuk memulai._") @map("footer_text")
+  unknownCommandText    String   @default("🤖 Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.") @map("unknown_command_text")
+  requireLogin          Boolean  @default(true) @map("require_login")
+  sessionTimeoutMinutes Int      @default(60) @map("session_timeout_minutes")
+  purposes              Json     @default("[\"Rapat Internal\",\"Presentasi Client\",\"Training & Workshop\",\"Event Perusahaan\"]")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("chatbot_settings")
+}
+
+model ChatbotMenuItem {
+  id           String   @id @default(uuid())
+  keyword      String   @unique
+  aliases      String   @default("")
+  label        String
+  emoji        String   @default("▶️")
+  actionType   String   @default("CUSTOM_TEXT") @map("action_type")
+  responseText String?  @map("response_text")
+  isActive     Boolean  @default(true) @map("is_active")
+  requiresAuth Boolean  @default(true) @map("requires_auth")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("chatbot_menu_items")
+}
+
+model ChatbotSession {
+  id             String   @id @default(uuid())
+  jid            String   @unique
+  userId         String   @map("user_id")
+  expiresAt      DateTime @map("expires_at")
+  lastActivityAt DateTime @default(now()) @map("last_activity_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("chatbot_sessions")
 }
