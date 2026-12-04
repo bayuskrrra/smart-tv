@@ -818,8 +818,17 @@ function getCleanPhone(jid) {
 // ============================================================
 
 function findMatchingMenuItem(menus, lowerText) {
-  for (const item of menus) {
-    if (!item.isActive) continue;
+  const activeMenus = (menus || []).filter((m) => m.isActive);
+
+  // Support replying with menu number (1, 2, 3...)
+  if (/^\d+$/.test(lowerText)) {
+    const idx = parseInt(lowerText, 10) - 1;
+    if (idx >= 0 && idx < activeMenus.length) {
+      return activeMenus[idx];
+    }
+  }
+
+  for (const item of activeMenus) {
     const kw = item.keyword.toLowerCase().trim();
     const aliasList = (item.aliases || '')
       .split(',')
@@ -840,14 +849,43 @@ function findMatchingMenuItem(menus, lowerText) {
   return null;
 }
 
+async function findUserByJidOrPhone(jid) {
+  const phone = resolvePhoneNumber(jid);
+  const phoneVariants = phone ? [phone] : [];
+  if (phone && phone.startsWith('62')) phoneVariants.push('0' + phone.slice(2));
+  else if (phone && phone.startsWith('0')) phoneVariants.push('62' + phone.slice(1));
+
+  return prisma.user.findFirst({
+    where: {
+      OR: [
+        { whatsappJid: jid },
+        ...(phoneVariants.length > 0 ? phoneVariants.map((p) => ({ noHp: { contains: p } })) : []),
+      ],
+    },
+  });
+}
+
 async function sendLoginRequiredPrompt(jid) {
+  const existingUser = await findUserByJidOrPhone(jid);
+  if (existingUser) {
+    return sendMessageToJid(
+      jid,
+      `👋 Halo *${existingUser.nama}*!\n` +
+        `🔒 Untuk keamanan, silakan login terlebih dahulu.\n\n` +
+        `*1.* 🔐 *login* — Masuk ke akun Anda\n` +
+        `*2.* 📝 *daftar* — Buat / perbarui akun\n\n` +
+        `_Balas angka *1* atau ketik *login* untuk masuk._`
+    );
+  }
+
   return sendMessageToJid(
     jid,
-    `🔒 *Sesi Login Diperlukan*\n` +
+    `👋 *Selamat Datang di Bot Peminjaman Smart TV*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-      `Anda harus login terlebih dahulu sebelum mengakses menu chatbot.\n\n` +
-      `🔐 Ketik *login* untuk masuk dengan akun Anda\n` +
-      `📝 Ketik *daftar* jika Anda belum memiliki akun`
+      `Silakan login atau daftar dulu sebelum menggunakan menu:\n\n` +
+      `*1.* 🔐 *login* — Sudah punya akun\n` +
+      `*2.* 📝 *daftar* — Buat akun baru (cukup Nama & Password)\n\n` +
+      `_Balas dengan angka *1* atau *2*._`
   );
 }
 
@@ -885,6 +923,16 @@ async function handlePrivateMessage(msg, jid, text, pushName = '') {
       return sendLoginRequiredPrompt(jid);
     }
     return handleMenuCommand(jid, settings, menus, session?.user);
+  }
+
+  // Quick shortcut when user is not logged in: 1 = login, 2 = daftar
+  if (settings.requireLogin && !session) {
+    if (lowerText === '1') {
+      return handleLoginCommand(jid, 'login', settings, menus);
+    }
+    if (lowerText === '2') {
+      return handleRegisterCommand(jid, 'daftar', pushName, settings, menus);
+    }
   }
 
   // Match dynamic menu item
@@ -955,10 +1003,10 @@ async function handleMenuCommand(jid, settings, menus, user = null) {
     menu += `${settings.welcomeText}\n\n`;
   }
 
-  menu += `📌 *Perintah Tersedia:*\n\n`;
-  for (const item of activeMenus) {
-    menu += `${item.emoji || '▶️'} *${item.keyword}* — ${item.label}\n`;
-  }
+  menu += `📌 *Pilih Menu (balas angka atau kata kunci):*\n\n`;
+  activeMenus.forEach((item, idx) => {
+    menu += `*${idx + 1}.* ${item.emoji || '▶️'} *${item.keyword}* — ${item.label}\n`;
+  });
 
   if (settings.footerText) {
     menu += `\n${settings.footerText}`;
@@ -997,6 +1045,23 @@ async function handleLoginCommand(jid, text, settings, menus) {
       `✅ *Login Berhasil!*\nSelamat datang kembali, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
     );
     return handleMenuCommand(jid, settings, menus, user);
+  }
+
+  // Auto-detect user by WhatsApp JID or phone number so they don't have to type email/HP
+  const detectedUser = await findUserByJidOrPhone(jid);
+  if (detectedUser && !detectedUser.isBlacklisted) {
+    waUserStates.set(jid, {
+      step: 'LOGIN_PASSWORD',
+      userId: detectedUser.id,
+      userName: detectedUser.nama,
+    });
+    return sendMessageToJid(
+      jid,
+      `🔐 *Login Akun Peminjam*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+        `👤 Akun terdeteksi: *${detectedUser.nama}*\n\n` +
+        `🔑 Silakan masukkan *Password* Anda:\n\n` +
+        `_(Ketik *ganti* jika ingin login dengan akun lain, atau *batal* untuk membatalkan)_`
+    );
   }
 
   waUserStates.set(jid, { step: 'LOGIN_IDENTIFIER' });
@@ -1056,6 +1121,14 @@ async function handleLoginInput(jid, text, state, settings, menus) {
   }
 
   if (state.step === 'LOGIN_PASSWORD') {
+    if (input.toLowerCase() === 'ganti') {
+      waUserStates.set(jid, { step: 'LOGIN_IDENTIFIER' });
+      return sendMessageToJid(
+        jid,
+        `🔄 Silakan masukkan *Email* atau *No. HP* akun yang ingin digunakan:`
+      );
+    }
+
     const user = await prisma.user.findUnique({ where: { id: state.userId } });
     if (!user) {
       waUserStates.delete(jid);
