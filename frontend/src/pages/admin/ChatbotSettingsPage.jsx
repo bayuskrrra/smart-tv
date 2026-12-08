@@ -123,7 +123,7 @@ export default function ChatbotSettingsPage() {
       keyword: '',
       aliases: '',
       label: '',
-      emoji: 'ℹ️',
+      emoji: '',
       actionType: 'CUSTOM_TEXT',
       responseText: '',
       isActive: true,
@@ -329,11 +329,12 @@ export default function ChatbotSettingsPage() {
     if (!settings) return '';
     const activeItems = menus.filter((m) => m.isActive);
     let text = `${settings.botTitle}\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
-    text += `👤 Login sebagai: *Budi Santoso*\n\n`;
+    text += `Login sebagai: *Budi Santoso*\n\n`;
     if (settings.welcomeText) text += `${settings.welcomeText}\n\n`;
-    text += `📌 *Pilih Menu (balas angka atau kata kunci):*\n\n`;
+    text += `*Pilih Menu (balas angka atau kata kunci):*\n\n`;
     activeItems.forEach((item, idx) => {
-      text += `*${idx + 1}.* ${item.emoji || '▶️'} *${item.keyword}* — ${item.label}\n`;
+      const emojiPrefix = item.emoji ? `${item.emoji} ` : '';
+      text += `*${idx + 1}.* ${emojiPrefix}*${item.keyword}* — ${item.label}\n`;
     });
     if (settings.footerText) text += `\n${settings.footerText}`;
     return text;

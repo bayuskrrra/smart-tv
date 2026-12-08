@@ -803,7 +803,7 @@ async function handleContactCardMessage(msg, jid, pushName) {
   const phone = extractPhoneFromContactMessage(msg);
   if (!phone) {
     return sendMessageToJid(jid,
-      `⚠️ Nomor HP tidak terbaca dari kontak yang dikirim. Pastikan Anda mengirim kontak yang berisi nomor telepon.`
+      `Nomor HP tidak terbaca dari kontak yang dikirim. Pastikan Anda mengirim kontak yang berisi nomor telepon.`
     );
   }
 
@@ -872,21 +872,21 @@ async function sendLoginRequiredPrompt(jid) {
   if (existingUser) {
     return sendMessageToJid(
       jid,
-      `👋 Halo *${existingUser.nama}*!\n` +
-        `🔒 Untuk keamanan, silakan login terlebih dahulu.\n\n` +
-        `*1.* 🔐 *login* — Masuk ke akun Anda\n` +
-        `*2.* 📝 *daftar* — Buat / perbarui akun\n\n` +
+      `Halo *${existingUser.nama}*!\n`+
+        `Untuk keamanan, silakan login terlebih dahulu.\n\n`+
+        `*1.* *login* — Masuk ke akun Anda\n`+
+        `*2.* *daftar* — Buat / perbarui akun\n\n`+
         `_Balas angka *1* atau ketik *login* untuk masuk._`
     );
   }
 
   return sendMessageToJid(
     jid,
-    `👋 *Selamat Datang di Bot Peminjaman Smart TV*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-      `Silakan login atau daftar dulu sebelum menggunakan menu:\n\n` +
-      `*1.* 🔐 *login* — Sudah punya akun\n` +
-      `*2.* 📝 *daftar* — Buat akun baru (cukup Nama & Password)\n\n` +
+    `*Selamat Datang di Bot Peminjaman Smart TV*\n`+
+      `━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
+      `Silakan login atau daftar dulu sebelum menggunakan menu:\n\n`+
+      `*1.* *login* — Sudah punya akun\n`+
+      `*2.* *daftar* — Buat akun baru (cukup Nama & Password)\n\n`+
       `_Balas dengan angka *1* atau *2*._`
   );
 }
@@ -898,7 +898,7 @@ async function handlePrivateMessage(msg, jid, text, pushName = '') {
   // Command: batal (always allowed)
   if (['batal', '/batal', 'cancel', '/cancel'].includes(lowerText)) {
     waUserStates.delete(jid);
-    return sendMessageToJid(jid, `🚫 Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
+    return sendMessageToJid(jid, `Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
   }
 
   // Check wizard / auth input state first
@@ -959,7 +959,7 @@ async function handlePrivateMessage(msg, jid, text, pushName = '') {
         return handleStatusCommand(jid, session?.user);
       case 'BUILTIN_BATAL':
         waUserStates.delete(jid);
-        return sendMessageToJid(jid, `🚫 Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
+        return sendMessageToJid(jid, `Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
       case 'CUSTOM_TEXT':
       default: {
         const rendered = await renderChatbotVariables(
@@ -989,7 +989,7 @@ async function handlePrivateMessage(msg, jid, text, pushName = '') {
   return sendMessageToJid(
     jid,
     settings.unknownCommandText ||
-      `🤖 Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.`
+      `Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.`
   );
 }
 
@@ -1002,7 +1002,7 @@ async function handleMenuCommand(jid, settings, menus, user = null) {
   let menu = `${settings.botTitle}\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
 
   if (user) {
-    menu += `👤 Login sebagai: *${user.nama}*\n\n`;
+    menu += `Login sebagai: *${user.nama}*\n\n`;
   }
 
   if (settings.welcomeText) {
@@ -1010,9 +1010,9 @@ async function handleMenuCommand(jid, settings, menus, user = null) {
     menu += `${renderedWelcome}\n\n`;
   }
 
-  menu += `📌 *Pilih Menu (balas angka atau kata kunci):*\n\n`;
+  menu += `*Pilih Menu (balas angka atau kata kunci):*\n\n`;
   activeMenus.forEach((item, idx) => {
-    menu += `*${idx + 1}.* ${item.emoji || '▶️'} *${item.keyword}* — ${item.label}\n`;
+    menu += `*${idx + 1}.* ${item.emoji || '▶'} *${item.keyword}* — ${item.label}\n`;
   });
 
   if (settings.footerText) {
@@ -1033,15 +1033,15 @@ async function handleLoginCommand(jid, text, settings, menus) {
     if (!user) {
       return sendMessageToJid(
         jid,
-        `❌ Akun dengan Email/No. HP *${identifier}* tidak ditemukan.\nKetik *daftar* untuk membuat akun baru.`
+        `Akun dengan Email/No. HP *${identifier}* tidak ditemukan.\nKetik *daftar* untuk membuat akun baru.`
       );
     }
     if (user.isBlacklisted) {
-      return sendMessageToJid(jid, `⛔ Akun Anda sedang diblokir: ${user.blacklistReason || 'Hubungi Admin'}`);
+      return sendMessageToJid(jid, `Akun Anda sedang diblokir: ${user.blacklistReason || 'Hubungi Admin'}`);
     }
     const isValid = await bcrypt.compare(password, user.passwordHash);
     if (!isValid) {
-      return sendMessageToJid(jid, `❌ Password salah. Silakan coba lagi dengan mengetik *login*.`);
+      return sendMessageToJid(jid, `Password salah. Silakan coba lagi dengan mengetik *login*.`);
     }
     await prisma.user.update({
       where: { id: user.id },
@@ -1050,7 +1050,7 @@ async function handleLoginCommand(jid, text, settings, menus) {
     await createOrRefreshSession(jid, user.id, settings.sessionTimeoutMinutes);
     await sendMessageToJid(
       jid,
-      `✅ *Login Berhasil!*\nSelamat datang kembali, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
+      `*Login Berhasil!*\nSelamat datang kembali, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
     );
     return handleMenuCommand(jid, settings, menus, user);
   }
@@ -1065,9 +1065,9 @@ async function handleLoginCommand(jid, text, settings, menus) {
     });
     return sendMessageToJid(
       jid,
-      `🔐 *Login Akun Peminjam*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `👤 Akun terdeteksi: *${detectedUser.nama}*\n\n` +
-        `🔑 Silakan masukkan *Password* Anda:\n\n` +
+      `*Login Akun Peminjam*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`+
+        `Akun terdeteksi: *${detectedUser.nama}*\n\n`+
+        `Silakan masukkan *Password* Anda:\n\n`+
         `_(Ketik *ganti* jika ingin login dengan akun lain, atau *batal* untuk membatalkan)_`
     );
   }
@@ -1075,8 +1075,8 @@ async function handleLoginCommand(jid, text, settings, menus) {
   waUserStates.set(jid, { step: 'LOGIN_IDENTIFIER' });
   return sendMessageToJid(
     jid,
-    `🔐 *Login Akun Peminjam*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `Silakan masukkan *Email* atau *No. HP* Anda yang terdaftar:\n\n` +
+    `*Login Akun Peminjam*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`+
+      `Silakan masukkan *Email* atau *No. HP* Anda yang terdaftar:\n\n`+
       `_Ketik *batal* untuk membatalkan._`
   );
 }
@@ -1109,12 +1109,12 @@ async function handleLoginInput(jid, text, state, settings, menus) {
     if (!user) {
       return sendMessageToJid(
         jid,
-        `❌ Akun *${input}* tidak ditemukan.\n\nSilakan masukkan kembali *Email* atau *No. HP* yang benar, atau ketik *batal* lalu *daftar* untuk membuat akun baru.`
+        `Akun *${input}* tidak ditemukan.\n\nSilakan masukkan kembali *Email* atau *No. HP* yang benar, atau ketik *batal* lalu *daftar* untuk membuat akun baru.`
       );
     }
     if (user.isBlacklisted) {
       waUserStates.delete(jid);
-      return sendMessageToJid(jid, `⛔ Akun Anda sedang diblokir: ${user.blacklistReason || 'Hubungi Admin'}`);
+      return sendMessageToJid(jid, `Akun Anda sedang diblokir: ${user.blacklistReason || 'Hubungi Admin'}`);
     }
 
     waUserStates.set(jid, {
@@ -1124,7 +1124,7 @@ async function handleLoginInput(jid, text, state, settings, menus) {
     });
     return sendMessageToJid(
       jid,
-      `👤 Akun ditemukan: *${user.nama}*\n\n🔑 Silakan masukkan *Password* Anda:`
+      `Akun ditemukan: *${user.nama}*\n\nSilakan masukkan *Password* Anda:`
     );
   }
 
@@ -1133,21 +1133,21 @@ async function handleLoginInput(jid, text, state, settings, menus) {
       waUserStates.set(jid, { step: 'LOGIN_IDENTIFIER' });
       return sendMessageToJid(
         jid,
-        `🔄 Silakan masukkan *Email* atau *No. HP* akun yang ingin digunakan:`
+        `Silakan masukkan *Email* atau *No. HP* akun yang ingin digunakan:`
       );
     }
 
     const user = await prisma.user.findUnique({ where: { id: state.userId } });
     if (!user) {
       waUserStates.delete(jid);
-      return sendMessageToJid(jid, `❌ Terjadi kesalahan. Ketik *login* untuk mencoba lagi.`);
+      return sendMessageToJid(jid, `Terjadi kesalahan. Ketik *login* untuk mencoba lagi.`);
     }
 
     const isValid = await bcrypt.compare(input, user.passwordHash);
     if (!isValid) {
       return sendMessageToJid(
         jid,
-        `❌ Password salah. Silakan masukkan *Password* yang benar atau ketik *batal*.`
+        `Password salah. Silakan masukkan *Password* yang benar atau ketik *batal*.`
       );
     }
 
@@ -1161,7 +1161,7 @@ async function handleLoginInput(jid, text, state, settings, menus) {
 
     await sendMessageToJid(
       jid,
-      `✅ *Login Berhasil!*\nSelamat datang, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
+      `*Login Berhasil!*\nSelamat datang, *${user.nama}*!\nSesi aktif selama *${settings.sessionTimeoutMinutes} menit*.`
     );
     return handleMenuCommand(jid, settings, menus, user);
   }
@@ -1172,7 +1172,7 @@ async function handleLogoutCommand(jid) {
   await deleteSession(jid);
   return sendMessageToJid(
     jid,
-    `🚪 *Logout Berhasil*\n\nSesi Anda telah diakhiri. Ketik *login* jika ingin masuk kembali.`
+    `*Logout Berhasil*\n\nSesi Anda telah diakhiri. Ketik *login* jika ingin masuk kembali.`
   );
 }
 
@@ -1182,9 +1182,9 @@ async function handleRegisterCommand(jid, text, pushName, settings, menus) {
     waUserStates.set(jid, { step: 'REGISTRATION_PASSWORD', nama: payload, pushName });
     return sendMessageToJid(
       jid,
-      `📝 *Pendaftaran Peminjam Smart TV*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-        `Nama: *${payload}*\n\n` +
-        `🔑 Sekarang buat *Password* untuk login akun Anda (minimal 4 karakter):`
+      `*Pendaftaran Peminjam Smart TV*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`+
+        `Nama: *${payload}*\n\n`+
+        `Sekarang buat *Password* untuk login akun Anda (minimal 4 karakter):`
     );
   }
 
@@ -1192,9 +1192,9 @@ async function handleRegisterCommand(jid, text, pushName, settings, menus) {
 
   return sendMessageToJid(
     jid,
-    `📝 *Pendaftaran Peminjam Smart TV*\n` +
-      `━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `Silakan balas pesan ini dengan *Nama Lengkap* Anda:\n\n` +
+    `*Pendaftaran Peminjam Smart TV*\n`+
+      `━━━━━━━━━━━━━━━━━━━━━━━━━\n`+
+      `Silakan balas pesan ini dengan *Nama Lengkap* Anda:\n\n`+
       `_Contoh:_ *Bayu Sukra*`
   );
 }
@@ -1204,18 +1204,18 @@ async function handleRegistrationInput(jid, text, state, settings, menus) {
 
   if (state.step === 'REGISTRATION_NAME') {
     if (!input || input.length < 2) {
-      return sendMessageToJid(jid, `⚠️ Silakan ketik Nama Lengkap Anda (minimal 2 karakter).`);
+      return sendMessageToJid(jid, `Silakan ketik Nama Lengkap Anda (minimal 2 karakter).`);
     }
     waUserStates.set(jid, { step: 'REGISTRATION_PASSWORD', nama: input, pushName: state.pushName });
     return sendMessageToJid(
       jid,
-      `👤 Nama: *${input}*\n\n🔑 Silakan buat *Password* untuk akun Anda (minimal 4 karakter):`
+      `Nama: *${input}*\n\nSilakan buat *Password* untuk akun Anda (minimal 4 karakter):`
     );
   }
 
   if (state.step === 'REGISTRATION_PASSWORD') {
     if (!input || input.length < 4) {
-      return sendMessageToJid(jid, `⚠️ Password minimal 4 karakter. Silakan ketik ulang password Anda:`);
+      return sendMessageToJid(jid, `Password minimal 4 karakter. Silakan ketik ulang password Anda:`);
     }
 
     const nama = state.nama;
@@ -1245,7 +1245,7 @@ async function handleRegistrationInput(jid, text, state, settings, menus) {
           nama,
           passwordHash,
           whatsappJid: jid,
-          noHp: user.noHp || (phone ? `+${phone}` : null),
+          noHp: user.noHp || (phone ? `+${phone}`: null),
         },
       });
     } else {
@@ -1257,7 +1257,7 @@ async function handleRegistrationInput(jid, text, state, settings, menus) {
         data: {
           nama,
           departemen: 'Umum',
-          noHp: phone ? `+${phone}` : null,
+          noHp: phone ? `+${phone}`: null,
           email: uniqueEmail,
           passwordHash,
           whatsappJid: jid,
@@ -1271,11 +1271,11 @@ async function handleRegistrationInput(jid, text, state, settings, menus) {
 
     await sendMessageToJid(
       jid,
-      `🎉 *Pendaftaran Berhasil & Login Otomatis!*\n\n` +
-        `Akun peminjam telah terdaftar:\n` +
-        `👤 *Nama:* ${user.nama}\n` +
-        `📱 *No HP:* ${user.noHp || '-'}\n` +
-        `📧 *Email Login:* ${user.email}\n\n` +
+      `*Pendaftaran Berhasil & Login Otomatis!*\n\n`+
+        `Akun peminjam telah terdaftar:\n`+
+        `*Nama:* ${user.nama}\n`+
+        `*No HP:* ${user.noHp || '-'}\n`+
+        `*Email Login:* ${user.email}\n\n`+
         `Sesi Anda aktif selama *${settings.sessionTimeoutMinutes} menit*.`
     );
     return handleMenuCommand(jid, settings, menus, user);
@@ -1290,35 +1290,35 @@ async function handleTvCommand(jid) {
   ]);
 
   if (assets.length === 0) {
-    return sendMessageToJid(jid, `📺 *Daftar Smart TV*\n\nSaat ini belum ada unit Smart TV di sistem.`);
+    return sendMessageToJid(jid, `*Daftar Smart TV*\n\nSaat ini belum ada unit Smart TV di sistem.`);
   }
 
   let tvMsg =
-    `📺 *Daftar Smart TV & Data Fakta Dashboard*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-    `📊 *Ringkasan Real-Time:*\n` +
-    `• Total Unit: *${facts.totalTv}* | 🟢 Tersedia: *${facts.tvTersedia}* | 🔵 Dipinjam: *${facts.tvDipinjam}*\n` +
-    `• 🛠️ Maintenance/Rusak: *${facts.tvMaintenance}* | ⏳ Pending: *${facts.pendingCount}*\n\n`;
+    `*Daftar Smart TV & Data Fakta Dashboard*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`+
+    `*Ringkasan Real-Time:*\n`+
+    `• Total Unit: *${facts.totalTv}* |  Tersedia: *${facts.tvTersedia}* |  Dipinjam: *${facts.tvDipinjam}*\n`+
+    `•  Maintenance/Rusak: *${facts.tvMaintenance}* | ⏳ Pending: *${facts.pendingCount}*\n\n`;
 
   for (let idx = 0; idx < assets.length; idx++) {
     const tv = assets[idx];
     const activeBorrower = facts.activeLoans.find((l) => l.assetId === tv.id && ['ONGOING', 'OVERDUE'].includes(l.status));
     const scheduleInfo = await getAssetScheduleText(tv.id);
     const statusIcon =
-      tv.status === 'TERSEDIA' ? '🟢' :
-      tv.status === 'DIPINJAM' ? '🔵' :
-      tv.status === 'MAINTENANCE' ? '🟡' : '🔴';
+      tv.status === 'TERSEDIA' ? '' :
+      tv.status === 'DIPINJAM' ? '' :
+      tv.status === 'MAINTENANCE' ? '' : '';
 
     tvMsg +=
-      `*${idx + 1}. ${tv.namaTv}* (${tv.ukuran}, ${tv.merk})\n` +
-      `   📍 Lokasi: ${tv.lokasi} | Status: ${statusIcon} *${tv.status}*\n`;
+      `*${idx + 1}. ${tv.namaTv}* (${tv.ukuran}, ${tv.merk})\n`+
+      `Lokasi: ${tv.lokasi} | Status: ${statusIcon} *${tv.status}*\n`;
 
     if (activeBorrower) {
       const sampai = new Date(activeBorrower.tglKembaliRencana).toLocaleString('id-ID', {
         day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
       });
-      tvMsg += `   👤 Sedang dipinjam: *${activeBorrower.user.nama}* (${activeBorrower.user.departemen || '-'}) s/d ${sampai}\n`;
+      tvMsg += `Sedang dipinjam: *${activeBorrower.user.nama}* (${activeBorrower.user.departemen || '-'}) s/d ${sampai}\n`;
     }
-    tvMsg += `   ${scheduleInfo}\n\n`;
+    tvMsg += `${scheduleInfo}\n\n`;
   }
 
   tvMsg += `_Ketik *pinjam* untuk mengajukan peminjaman._`;
@@ -1333,7 +1333,7 @@ async function handleStatusCommand(jid, sessionUser = null) {
 
   if (!user) {
     return sendMessageToJid(jid,
-      `⚠️ Akun WhatsApp Anda belum login atau terdaftar.\nKetik *login* atau *daftar* terlebih dahulu.`
+      `Akun WhatsApp Anda belum login atau terdaftar.\nKetik *login* atau *daftar* terlebih dahulu.`
     );
   }
 
@@ -1348,20 +1348,20 @@ async function handleStatusCommand(jid, sessionUser = null) {
 
   if (activeLoans.length === 0) {
     return sendMessageToJid(jid,
-      `📋 *Status Peminjaman ${user.nama}*\n\nAnda tidak memiliki peminjaman aktif saat ini.`
+      `*Status Peminjaman ${user.nama}*\n\nAnda tidak memiliki peminjaman aktif saat ini.`
     );
   }
 
-  let statusMsg = `📋 *Status Peminjaman ${user.nama}* (${activeLoans.length} Aktif):\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+  let statusMsg = `*Status Peminjaman ${user.nama}* (${activeLoans.length} Aktif):\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
   activeLoans.forEach((loan, idx) => {
     const statusBadge =
-      loan.status === 'ONGOING' ? '🟢 AKTIF' :
-      loan.status === 'APPROVED' ? '🟡 DISETUJUI' : '⏳ PENDING';
+      loan.status === 'ONGOING' ? ' AKTIF' :
+      loan.status === 'APPROVED' ? ' DISETUJUI' : '⏳ PENDING';
     statusMsg +=
-      `*${idx + 1}. ${loan.asset.namaTv}* [${statusBadge}]\n` +
-      `   📋 Keperluan: ${loan.keperluan}\n` +
-      `   📅 Mulai: ${new Date(loan.tglPinjam).toLocaleString('id-ID')}\n` +
-      `   📅 Sampai: ${new Date(loan.tglKembaliRencana).toLocaleString('id-ID')}\n\n`;
+      `*${idx + 1}. ${loan.asset.namaTv}* [${statusBadge}]\n`+
+      `Keperluan: ${loan.keperluan}\n`+
+      `Mulai: ${new Date(loan.tglPinjam).toLocaleString('id-ID')}\n`+
+      `Sampai: ${new Date(loan.tglKembaliRencana).toLocaleString('id-ID')}\n\n`;
   });
 
   return sendMessageToJid(jid, statusMsg);
@@ -1374,7 +1374,7 @@ async function handlePinjamCommand(jid, sessionUser = null) {
 
   if (!user) {
     return sendMessageToJid(jid,
-      `⚠️ *Akun Belum Login / Terdaftar*\n\nKetik *login* atau *daftar* terlebih dahulu.`
+      `*Akun Belum Login / Terdaftar*\n\nKetik *login* atau *daftar* terlebih dahulu.`
     );
   }
 
@@ -1382,9 +1382,9 @@ async function handlePinjamCommand(jid, sessionUser = null) {
   const availableAssets = facts.availableAssets;
 
   if (availableAssets.length === 0) {
-    let msg = `😔 Maaf, saat ini seluruh unit Smart TV (${facts.totalTv} unit) sedang dipinjam atau dalam maintenance.\n`;
+    let msg = `Maaf, saat ini seluruh unit Smart TV (${facts.totalTv} unit) sedang dipinjam atau dalam maintenance.\n`;
     if (facts.activeLoans.length > 0) {
-      msg += `\n🔵 *Sedang Dipinjam:*\n`;
+      msg += `\n*Sedang Dipinjam:*\n`;
       facts.activeLoans.forEach((l) => {
         const kembali = new Date(l.tglKembaliRencana).toLocaleString('id-ID', {
           day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
@@ -1395,13 +1395,13 @@ async function handlePinjamCommand(jid, sessionUser = null) {
     return sendMessageToJid(jid, msg);
   }
 
-  let tvList = `🚀 *Form Peminjaman Smart TV (Step 1/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
-  tvList += `📊 Tersedia: *${facts.tvTersedia}* dari *${facts.totalTv}* unit\n\nPilih unit Smart TV:\n\n`;
+  let tvList = `*Form Peminjaman Smart TV (Step 1/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+  tvList += `Tersedia: *${facts.tvTersedia}* dari *${facts.totalTv}* unit\n\nPilih unit Smart TV:\n\n`;
   availableAssets.forEach((tv, idx) => {
-    tvList += `*${idx + 1}.* 📺 ${tv.namaTv} (${tv.lokasi})\n`;
+    tvList += `*${idx + 1}.* ${tv.namaTv} (${tv.lokasi})\n`;
   });
   if (facts.activeLoans.length > 0) {
-    tvList += `\nℹ️ _Sedang dipinjam: ${facts.activeLoans.map((l) => `${l.asset.namaTv} (${l.user.nama})`).join(', ')}_\n`;
+    tvList += `\nℹ _Sedang dipinjam: ${facts.activeLoans.map((l) => `${l.asset.namaTv} (${l.user.nama})`).join(', ')}_\n`;
   }
   tvList += `\n_Balas dengan *angka* untuk memilih:_`;
 
@@ -1434,7 +1434,7 @@ async function handleWizardInput(jid, text, state, settings) {
       return handleSelectPurpose(jid, input, state, settings);
     default:
       waUserStates.delete(jid);
-      return sendMessageToJid(jid, `⚠️ Session tidak valid. Ketik *pinjam* untuk mulai ulang.`);
+      return sendMessageToJid(jid, `Session tidak valid. Ketik *pinjam* untuk mulai ulang.`);
   }
 }
 
@@ -1455,7 +1455,7 @@ async function handleSelectTv(jid, input, state, settings) {
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= state.assets.length) {
     return sendMessageToJid(jid,
-      `⚠️ Pilihan tidak valid. Balas dengan angka *1* sampai *${state.assets.length}*`
+      `Pilihan tidak valid. Balas dengan angka *1* sampai *${state.assets.length}*`
     );
   }
 
@@ -1474,11 +1474,11 @@ async function handleSelectTv(jid, input, state, settings) {
   });
 
   let msg =
-    `📺 Unit: *${selected.name}* (${selected.lokasi})\n${scheduleInfo}\n\n` +
-    `📅 *Form Peminjaman Smart TV (Step 2/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\nPilih tanggal mulai:\n\n`;
+    `Unit: *${selected.name}* (${selected.lokasi})\n${scheduleInfo}\n\n`+
+    `*Form Peminjaman Smart TV (Step 2/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\nPilih tanggal mulai:\n\n`;
 
   dateOptions.forEach((d, i) => {
-    msg += `*${i + 1}.* 📅 ${d.label}\n`;
+    msg += `*${i + 1}.* ${d.label}\n`;
   });
   msg += `\n_Balas dengan angka:_`;
 
@@ -1492,7 +1492,7 @@ async function handleSelectDate(jid, input, state, settings) {
       : DEFAULT_DATE_OPTIONS;
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= dateOptions.length) {
-    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1* sampai *${dateOptions.length}*`);
+    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1* sampai *${dateOptions.length}*`);
   }
 
   const chosenDate = dateOptions[idx];
@@ -1509,12 +1509,12 @@ async function handleSelectDate(jid, input, state, settings) {
   });
 
   let msg =
-    `🕒 *Form Peminjaman Smart TV (Step 3/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Unit: *${state.assetName}*\nTanggal: *${chosenDate.label}*\n\n` +
+    `*Form Peminjaman Smart TV (Step 3/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
+    `Unit: *${state.assetName}*\nTanggal: *${chosenDate.label}*\n\n`+
     `Pilih Jam Mulai:\n\n`;
 
   timeSlots.forEach((slot, i) => {
-    msg += `*${i + 1}.* 🕒 ${slot}\n`;
+    msg += `*${i + 1}.* ${slot}\n`;
   });
   msg += `\n_Atau ketik jam khusus (misal: 14:30):_`;
 
@@ -1538,10 +1538,10 @@ async function handleSelectTime(jid, input, state, settings) {
     startHour = parseInt(parts[0], 10);
     startMin = parseInt(parts[1], 10) || 0;
     if (isNaN(startHour) || startHour < 0 || startHour > 23) {
-      return sendMessageToJid(jid, `⚠️ Format jam tidak valid. Gunakan format HH:MM (misal: 14:30)`);
+      return sendMessageToJid(jid, `Format jam tidak valid. Gunakan format HH:MM (misal: 14:30)`);
     }
   } else {
-    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1-${timeSlots.length}* atau ketik jam (misal: 14:30)`);
+    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1-${timeSlots.length}* atau ketik jam (misal: 14:30)`);
   }
 
   const timeFormatted = `${String(startHour).padStart(2, '0')}:${String(startMin).padStart(2, '0')}`;
@@ -1559,12 +1559,12 @@ async function handleSelectTime(jid, input, state, settings) {
   });
 
   let msg =
-    `⏱️ *Form Peminjaman Smart TV (Step 4/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\n\n` +
+    `⏱ *Form Peminjaman Smart TV (Step 4/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
+    `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\n\n`+
     `Pilih durasi peminjaman:\n\n`;
 
   durationOptions.forEach((d, i) => {
-    msg += `*${i + 1}.* ⏱️ ${d.label}\n`;
+    msg += `*${i + 1}.* ⏱ ${d.label}\n`;
   });
   msg += `\n_Balas dengan angka:_`;
 
@@ -1578,7 +1578,7 @@ async function handleSelectDuration(jid, input, state, settings) {
       : DEFAULT_DURATION_OPTIONS;
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= durationOptions.length) {
-    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1* sampai *${durationOptions.length}*`);
+    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1* sampai *${durationOptions.length}*`);
   }
 
   const chosenDuration = durationOptions[idx];
@@ -1595,8 +1595,8 @@ async function handleSelectDuration(jid, input, state, settings) {
   });
 
   let purposeMsg =
-    `📋 *Form Peminjaman Smart TV (Step 5/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\nDurasi: *${chosenDuration.label}*\n\n` +
+    `*Form Peminjaman Smart TV (Step 5/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
+    `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\nDurasi: *${chosenDuration.label}*\n\n`+
     `Pilih keperluan:\n\n`;
 
   purposesList.forEach((p, i) => {
@@ -1625,7 +1625,7 @@ async function handleSelectPurpose(jid, input, state, settings) {
 
   if (!user) {
     waUserStates.delete(jid);
-    return sendMessageToJid(jid, `❌ Akun tidak ditemukan. Ketik *login* atau *daftar* untuk masuk.`);
+    return sendMessageToJid(jid, `Akun tidak ditemukan. Ketik *login* atau *daftar* untuk masuk.`);
   }
 
   // Calculate dates
@@ -1653,7 +1653,7 @@ async function processWALoanCreation(jid, user, assetId, durationHours, keperlua
   try {
     const asset = await prisma.asset.findUnique({ where: { id: assetId } });
     if (!asset) {
-      return sendMessageToJid(jid, `❌ Unit TV tidak ditemukan.`);
+      return sendMessageToJid(jid, `Unit TV tidak ditemukan.`);
     }
 
     // Conflict check
@@ -1673,7 +1673,7 @@ async function processWALoanCreation(jid, user, assetId, durationHours, keperlua
     if (conflict) {
       const scheduleInfo = await getAssetScheduleText(assetId);
       return sendMessageToJid(jid,
-        `⚠️ *Jadwal Bentrok!*\n\nMaaf, unit *${asset.namaTv}* sudah dipinjam pada rentang waktu tersebut.\n\n${scheduleInfo}\n\nSilakan coba jam/hari lain via *pinjam*.`
+        `*Jadwal Bentrok!*\n\nMaaf, unit *${asset.namaTv}* sudah dipinjam pada rentang waktu tersebut.\n\n${scheduleInfo}\n\nSilakan coba jam/hari lain via *pinjam*.`
       );
     }
 
@@ -1693,14 +1693,14 @@ async function processWALoanCreation(jid, user, assetId, durationHours, keperlua
 
     // Confirm to borrower
     await sendMessageToJid(jid,
-      `🎉 *Pengajuan Peminjaman Berhasil Dikirim!*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-      `👤 *Peminjam:* ${user.nama} (${user.departemen})\n` +
-      `📺 *Unit TV:* ${asset.namaTv} (${asset.lokasi})\n` +
-      `📅 *Mulai:* ${tglPinjam.toLocaleString('id-ID')}\n` +
-      `📅 *Selesai:* ${tglKembaliRencana.toLocaleString('id-ID')}\n` +
-      `⏱️ *Durasi:* ${durationHours} Jam\n` +
-      `📋 *Keperluan:* ${keperluan}\n\n` +
-      `⏳ Status: *PENDING (Diteruskan ke Admin)*\n\n` +
+      `*Pengajuan Peminjaman Berhasil Dikirim!*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
+      `*Peminjam:* ${user.nama} (${user.departemen})\n`+
+      `*Unit TV:* ${asset.namaTv} (${asset.lokasi})\n`+
+      `*Mulai:* ${tglPinjam.toLocaleString('id-ID')}\n`+
+      `*Selesai:* ${tglKembaliRencana.toLocaleString('id-ID')}\n`+
+      `⏱ *Durasi:* ${durationHours} Jam\n`+
+      `*Keperluan:* ${keperluan}\n\n`+
+      `⏳ Status: *PENDING (Diteruskan ke Admin)*\n\n`+
       `_Notifikasi persetujuan akan dikirim ke sini setelah Admin approve._`
     );
 
@@ -1718,7 +1718,7 @@ async function processWALoanCreation(jid, user, assetId, durationHours, keperlua
 
   } catch (error) {
     console.error('[WhatsApp Loan Error]:', error);
-    sendMessageToJid(jid, `❌ Terjadi kesalahan saat memproses pengajuan. Silakan coba lagi.`);
+    sendMessageToJid(jid, `Terjadi kesalahan saat memproses pengajuan. Silakan coba lagi.`);
   }
 }
 
@@ -1742,10 +1742,10 @@ async function getAssetScheduleText(assetId) {
   });
 
   if (upcomingLoans.length === 0) {
-    return `🟢 _Belum ada jadwal terisi (Bebas dipinjam kapan saja)_`;
+    return `_Belum ada jadwal terisi (Bebas dipinjam kapan saja)_`;
   }
 
-  let text = `📅 *Jadwal Peminjaman Terisi:*\n`;
+  let text = `*Jadwal Peminjaman Terisi:*\n`;
   upcomingLoans.forEach((loan) => {
     const startStr = new Date(loan.tglPinjam).toLocaleString('id-ID', {
       day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
@@ -1753,7 +1753,7 @@ async function getAssetScheduleText(assetId) {
     const endStr = new Date(loan.tglKembaliRencana).toLocaleString('id-ID', {
       hour: '2-digit', minute: '2-digit'
     });
-    const statusIcon = loan.status === 'ONGOING' ? '🟢 Dipinjam' : loan.status === 'APPROVED' ? '🟡 Disetujui' : '⏳ Pending';
+    const statusIcon = loan.status === 'ONGOING' ? ' Dipinjam' : loan.status === 'APPROVED' ? ' Disetujui' : '⏳ Pending';
     text += `• ${startStr} s/d ${endStr} — ${loan.user.nama} (${statusIcon})\n`;
   });
   return text;

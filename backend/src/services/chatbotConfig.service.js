@@ -4,12 +4,12 @@ const prisma = new PrismaClient();
 
 export const DEFAULT_SETTINGS = {
   id: 'default',
-  botTitle: '📺 *Bot Peminjaman Smart TV*',
+  botTitle: '*Bot Peminjaman Smart TV*',
   welcomeText:
     'Sistem ini memudahkan Anda mengecek ketersediaan Smart TV dan melakukan peminjaman langsung dari WhatsApp.',
   footerText: '_Ketik perintah di atas untuk memulai._',
   unknownCommandText:
-    '🤖 Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.',
+    'Perintah tidak dikenal.\n\nKetik *menu* untuk melihat daftar perintah yang tersedia.',
   requireLogin: true,
   sessionTimeoutMinutes: 60,
   purposes: [
@@ -37,7 +37,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'login',
     aliases: '/login, masuk',
     label: 'Login ke akun Anda untuk memulai sesi',
-    emoji: '🔐',
+    emoji: '',
     actionType: 'BUILTIN_LOGIN',
     responseText: null,
     isActive: true,
@@ -48,7 +48,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'daftar',
     aliases: 'register, /daftar, /register',
     label: 'Pendaftaran akun peminjam baru',
-    emoji: '📝',
+    emoji: '',
     actionType: 'BUILTIN_DAFTAR',
     responseText: null,
     isActive: true,
@@ -59,7 +59,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'tv',
     aliases: '/tv, list tv, daftar tv',
     label: 'Cek daftar Smart TV & jadwal pemakaian',
-    emoji: '📺',
+    emoji: '',
     actionType: 'BUILTIN_TV',
     responseText: null,
     isActive: true,
@@ -70,7 +70,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'pinjam',
     aliases: '/pinjam, booking, /booking',
     label: 'Ajukan peminjaman Smart TV',
-    emoji: '🚀',
+    emoji: '',
     actionType: 'BUILTIN_PINJAM',
     responseText: null,
     isActive: true,
@@ -81,7 +81,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'status',
     aliases: '/status, cek status, cek',
     label: 'Cek status peminjaman aktif Anda',
-    emoji: '📋',
+    emoji: '',
     actionType: 'BUILTIN_STATUS',
     responseText: null,
     isActive: true,
@@ -92,7 +92,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'batal',
     aliases: '/batal, cancel, /cancel',
     label: 'Batalkan proses peminjaman',
-    emoji: '🚫',
+    emoji: '',
     actionType: 'BUILTIN_BATAL',
     responseText: null,
     isActive: true,
@@ -103,7 +103,7 @@ export const DEFAULT_MENU_ITEMS = [
     keyword: 'logout',
     aliases: '/logout, keluar',
     label: 'Keluar dan akhiri sesi login',
-    emoji: '🚪',
+    emoji: '',
     actionType: 'BUILTIN_LOGOUT',
     responseText: null,
     isActive: true,
@@ -201,7 +201,7 @@ export async function createMenuItem(data) {
       keyword: String(data.keyword).toLowerCase().trim(),
       aliases: String(data.aliases || '').trim(),
       label: String(data.label).trim(),
-      emoji: String(data.emoji || '▶️').trim(),
+      emoji: String(data.emoji || '').trim(),
       actionType: data.actionType || 'CUSTOM_TEXT',
       responseText: data.responseText ? String(data.responseText) : null,
       isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
@@ -392,8 +392,8 @@ export async function renderChatbotVariables(templateText) {
               hour: '2-digit',
               minute: '2-digit',
             });
-            const badge = l.status === 'OVERDUE' ? '🔴 Terlambat' : l.status === 'ONGOING' ? '🟢 Dipinjam' : '🟡 Disetujui';
-            return `${i + 1}. *${l.asset.namaTv}* [${badge}]\n   👤 ${l.user.nama} (${l.user.departemen || '-'})\n   ⏰ Sampai: ${kembali}`;
+            const badge = l.status === 'OVERDUE' ? '[Terlambat]' : l.status === 'ONGOING' ? '[Dipinjam]' : '[Disetujui]';
+            return `${i + 1}. *${l.asset.namaTv}* ${badge}\n   Peminjam: ${l.user.nama} (${l.user.departemen || '-'})\n   Sampai: ${kembali}`;
           })
           .join('\n');
 
@@ -401,7 +401,7 @@ export async function renderChatbotVariables(templateText) {
     facts.availableAssets.length === 0
       ? '_Semua unit Smart TV sedang terpakai atau maintenance._'
       : facts.availableAssets
-          .map((a, i) => `${i + 1}. *${a.namaTv}* (${a.ukuran}, ${a.merk}) — 📍 ${a.lokasi}`)
+          .map((a, i) => `${i + 1}. *${a.namaTv}* (${a.ukuran}, ${a.merk}) - Lokasi: ${a.lokasi}`)
           .join('\n');
 
   return templateText
