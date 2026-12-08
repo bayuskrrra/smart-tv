@@ -1274,8 +1274,7 @@ async function handleRegistrationInput(jid, text, state, settings, menus) {
       `*Pendaftaran Berhasil & Login Otomatis!*\n\n`+
         `Akun peminjam telah terdaftar:\n`+
         `*Nama:* ${user.nama}\n`+
-        `*No HP:* ${user.noHp || '-'}\n`+
-        `*Email Login:* ${user.email}\n\n`+
+        `*No HP:* ${user.noHp || '-'}\n\n`+
         `Sesi Anda aktif selama *${settings.sessionTimeoutMinutes} menit*.`
     );
     return handleMenuCommand(jid, settings, menus, user);
