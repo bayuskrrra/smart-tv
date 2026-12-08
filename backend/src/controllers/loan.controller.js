@@ -516,3 +516,78 @@ export async function checkAvailability(req, res) {
     res.status(500).json({ error: 'Internal server error' });
   }
 }
+
+export async function deleteLoans(req, res) {
+  try {
+    const rawIds = req.params.id ? [req.params.id] : req.body?.ids;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return res.status(400).json({ error: 'Pilih minimal satu riwayat peminjaman untuk dihapus' });
+    }
+
+    const ids = [...new Set(rawIds.filter((id) => typeof id === 'string' && id.trim() !== ''))];
+    if (ids.length === 0) {
+      return res.status(400).json({ error: 'ID peminjaman tidak valid' });
+    }
+
+    const existingLoans = await prisma.loan.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, assetId: true, status: true },
+    });
+
+    if (existingLoans.length === 0) {
+      return res.status(404).json({ error: 'Riwayat peminjaman tidak ditemukan' });
+    }
+
+    const validIds = existingLoans.map((l) => l.id);
+    const activeAssetIds = [
+      ...new Set(
+        existingLoans
+          .filter((l) => l.status === 'ONGOING' || l.status === 'OVERDUE')
+          .map((l) => l.assetId)
+      ),
+    ];
+
+    await prisma.$transaction(async (tx) => {
+      await tx.loan.updateMany({
+        where: { parentLoanId: { in: validIds } },
+        data: { parentLoanId: null },
+      });
+
+      await tx.handoverLog.deleteMany({
+        where: { loanId: { in: validIds } },
+      });
+
+      await tx.loan.deleteMany({
+        where: { id: { in: validIds } },
+      });
+
+      for (const assetId of activeAssetIds) {
+        const remainingActive = await tx.loan.count({
+          where: {
+            assetId,
+            status: { in: ['ONGOING', 'OVERDUE'] },
+          },
+        });
+        if (remainingActive === 0) {
+          await tx.asset.updateMany({
+            where: { id: assetId, status: 'DIPINJAM' },
+            data: { status: 'TERSEDIA' },
+          });
+        }
+      }
+    });
+
+    await createAuditLog(req.user.id, 'DELETE_LOANS', 'Loan', validIds[0], {
+      deletedIds: validIds,
+      count: validIds.length,
+    });
+
+    res.json({
+      message: `${validIds.length} riwayat peminjaman berhasil dihapus`,
+      deletedCount: validIds.length,
+    });
+  } catch (error) {
+    console.error('Delete loans error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+}
