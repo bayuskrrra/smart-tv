@@ -12,6 +12,8 @@ import {
   createOrRefreshSession,
   touchSession,
   deleteSession,
+  getLiveDashboardFacts,
+  renderChatbotVariables,
 } from './chatbotConfig.service.js';
 
 const prisma = new PrismaClient();
@@ -959,8 +961,12 @@ async function handlePrivateMessage(msg, jid, text, pushName = '') {
         waUserStates.delete(jid);
         return sendMessageToJid(jid, `🚫 Tindakan telah dibatalkan. Ketik *menu* untuk melihat daftar perintah.`);
       case 'CUSTOM_TEXT':
-      default:
-        return sendMessageToJid(jid, matchedMenu.responseText || 'Menu belum memiliki isi balasan.');
+      default: {
+        const rendered = await renderChatbotVariables(
+          matchedMenu.responseText || 'Menu belum memiliki isi balasan.'
+        );
+        return sendMessageToJid(jid, rendered);
+      }
     }
   }
 
@@ -1000,7 +1006,8 @@ async function handleMenuCommand(jid, settings, menus, user = null) {
   }
 
   if (settings.welcomeText) {
-    menu += `${settings.welcomeText}\n\n`;
+    const renderedWelcome = await renderChatbotVariables(settings.welcomeText);
+    menu += `${renderedWelcome}\n\n`;
   }
 
   menu += `📌 *Pilih Menu (balas angka atau kata kunci):*\n\n`;
@@ -1009,7 +1016,8 @@ async function handleMenuCommand(jid, settings, menus, user = null) {
   });
 
   if (settings.footerText) {
-    menu += `\n${settings.footerText}`;
+    const renderedFooter = await renderChatbotVariables(settings.footerText);
+    menu += `\n${renderedFooter}`;
   }
 
   return sendMessageToJid(jid, menu);
@@ -1276,23 +1284,41 @@ async function handleRegistrationInput(jid, text, state, settings, menus) {
 
 
 async function handleTvCommand(jid) {
-  const assets = await prisma.asset.findMany({
-    orderBy: { namaTv: 'asc' },
-  });
+  const [assets, facts] = await Promise.all([
+    prisma.asset.findMany({ orderBy: { namaTv: 'asc' } }),
+    getLiveDashboardFacts(),
+  ]);
 
   if (assets.length === 0) {
     return sendMessageToJid(jid, `📺 *Daftar Smart TV*\n\nSaat ini belum ada unit Smart TV di sistem.`);
   }
 
-  let tvMsg = `📺 *Daftar Smart TV & Jadwal Pemakaian:*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+  let tvMsg =
+    `📺 *Daftar Smart TV & Data Fakta Dashboard*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+    `📊 *Ringkasan Real-Time:*\n` +
+    `• Total Unit: *${facts.totalTv}* | 🟢 Tersedia: *${facts.tvTersedia}* | 🔵 Dipinjam: *${facts.tvDipinjam}*\n` +
+    `• 🛠️ Maintenance/Rusak: *${facts.tvMaintenance}* | ⏳ Pending: *${facts.pendingCount}*\n\n`;
 
   for (let idx = 0; idx < assets.length; idx++) {
     const tv = assets[idx];
+    const activeBorrower = facts.activeLoans.find((l) => l.assetId === tv.id && ['ONGOING', 'OVERDUE'].includes(l.status));
     const scheduleInfo = await getAssetScheduleText(tv.id);
+    const statusIcon =
+      tv.status === 'TERSEDIA' ? '🟢' :
+      tv.status === 'DIPINJAM' ? '🔵' :
+      tv.status === 'MAINTENANCE' ? '🟡' : '🔴';
+
     tvMsg +=
       `*${idx + 1}. ${tv.namaTv}* (${tv.ukuran}, ${tv.merk})\n` +
-      `   📍 Lokasi: ${tv.lokasi} | Status: *${tv.status}*\n` +
-      `   ${scheduleInfo}\n\n`;
+      `   📍 Lokasi: ${tv.lokasi} | Status: ${statusIcon} *${tv.status}*\n`;
+
+    if (activeBorrower) {
+      const sampai = new Date(activeBorrower.tglKembaliRencana).toLocaleString('id-ID', {
+        day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+      });
+      tvMsg += `   👤 Sedang dipinjam: *${activeBorrower.user.nama}* (${activeBorrower.user.departemen || '-'}) s/d ${sampai}\n`;
+    }
+    tvMsg += `   ${scheduleInfo}\n\n`;
   }
 
   tvMsg += `_Ketik *pinjam* untuk mengajukan peminjaman._`;
@@ -1352,22 +1378,31 @@ async function handlePinjamCommand(jid, sessionUser = null) {
     );
   }
 
-
-  const availableAssets = await prisma.asset.findMany({
-    where: { status: 'TERSEDIA' },
-    orderBy: { namaTv: 'asc' },
-  });
+  const facts = await getLiveDashboardFacts();
+  const availableAssets = facts.availableAssets;
 
   if (availableAssets.length === 0) {
-    return sendMessageToJid(jid,
-      `😔 Maaf, saat ini seluruh unit Smart TV sedang dipinjam atau dalam maintenance.`
-    );
+    let msg = `😔 Maaf, saat ini seluruh unit Smart TV (${facts.totalTv} unit) sedang dipinjam atau dalam maintenance.\n`;
+    if (facts.activeLoans.length > 0) {
+      msg += `\n🔵 *Sedang Dipinjam:*\n`;
+      facts.activeLoans.forEach((l) => {
+        const kembali = new Date(l.tglKembaliRencana).toLocaleString('id-ID', {
+          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+        });
+        msg += `• ${l.asset.namaTv} (${l.user.nama}) s/d ${kembali}\n`;
+      });
+    }
+    return sendMessageToJid(jid, msg);
   }
 
-  let tvList = `🚀 *Form Peminjaman Smart TV (Step 1/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\nPilih unit Smart TV:\n\n`;
+  let tvList = `🚀 *Form Peminjaman Smart TV (Step 1/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+  tvList += `📊 Tersedia: *${facts.tvTersedia}* dari *${facts.totalTv}* unit\n\nPilih unit Smart TV:\n\n`;
   availableAssets.forEach((tv, idx) => {
     tvList += `*${idx + 1}.* 📺 ${tv.namaTv} (${tv.lokasi})\n`;
   });
+  if (facts.activeLoans.length > 0) {
+    tvList += `\nℹ️ _Sedang dipinjam: ${facts.activeLoans.map((l) => `${l.asset.namaTv} (${l.user.nama})`).join(', ')}_\n`;
+  }
   tvList += `\n_Balas dengan *angka* untuk memilih:_`;
 
   waUserStates.set(jid, {
@@ -1388,11 +1423,11 @@ async function handleWizardInput(jid, text, state, settings) {
 
   switch (state.step) {
     case 'SELECT_TV':
-      return handleSelectTv(jid, input, state);
+      return handleSelectTv(jid, input, state, settings);
     case 'SELECT_DATE':
-      return handleSelectDate(jid, input, state);
+      return handleSelectDate(jid, input, state, settings);
     case 'SELECT_TIME':
-      return handleSelectTime(jid, input, state);
+      return handleSelectTime(jid, input, state, settings);
     case 'SELECT_DURATION':
       return handleSelectDuration(jid, input, state, settings);
     case 'SELECT_PURPOSE':
@@ -1403,7 +1438,20 @@ async function handleWizardInput(jid, text, state, settings) {
   }
 }
 
-async function handleSelectTv(jid, input, state) {
+const DEFAULT_DATE_OPTIONS = [
+  { offsetDays: 0, label: 'Hari Ini' },
+  { offsetDays: 1, label: 'Besok' },
+  { offsetDays: 2, label: 'Lusa (2 Hari Lagi)' },
+];
+const DEFAULT_TIME_SLOTS = ['08:00', '09:00', '10:00', '13:00', '14:00', '15:00'];
+const DEFAULT_DURATION_OPTIONS = [
+  { hours: 1, label: '1 Jam' },
+  { hours: 2, label: '2 Jam' },
+  { hours: 4, label: '4 Jam (Setengah Hari)' },
+  { hours: 8, label: '8 Jam (Seharian Kerja)' },
+];
+
+async function handleSelectTv(jid, input, state, settings) {
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= state.assets.length) {
     return sendMessageToJid(jid,
@@ -1413,57 +1461,78 @@ async function handleSelectTv(jid, input, state) {
 
   const selected = state.assets[idx];
   const scheduleInfo = await getAssetScheduleText(selected.id);
+  const dateOptions =
+    Array.isArray(settings?.dateOptions) && settings.dateOptions.length > 0
+      ? settings.dateOptions
+      : DEFAULT_DATE_OPTIONS;
 
   waUserStates.set(jid, {
+    ...state,
     step: 'SELECT_DATE',
     assetId: selected.id,
     assetName: selected.name,
   });
 
-  return sendMessageToJid(jid,
+  let msg =
     `📺 Unit: *${selected.name}* (${selected.lokasi})\n${scheduleInfo}\n\n` +
-    `📅 *Form Peminjaman Smart TV (Step 2/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\nPilih tanggal mulai:\n\n` +
-    `*1.* 📅 Hari Ini\n` +
-    `*2.* 📅 Besok\n` +
-    `*3.* 📅 Lusa (2 Hari Lagi)\n\n` +
-    `_Balas dengan angka:_`
-  );
+    `📅 *Form Peminjaman Smart TV (Step 2/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\nPilih tanggal mulai:\n\n`;
+
+  dateOptions.forEach((d, i) => {
+    msg += `*${i + 1}.* 📅 ${d.label}\n`;
+  });
+  msg += `\n_Balas dengan angka:_`;
+
+  return sendMessageToJid(jid, msg);
 }
 
-async function handleSelectDate(jid, input, state) {
-  const dateOptions = ['today', 'tomorrow', 'aftertomorrow'];
+async function handleSelectDate(jid, input, state, settings) {
+  const dateOptions =
+    Array.isArray(settings?.dateOptions) && settings.dateOptions.length > 0
+      ? settings.dateOptions
+      : DEFAULT_DATE_OPTIONS;
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= dateOptions.length) {
-    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas *1*, *2*, atau *3*`);
+    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1* sampai *${dateOptions.length}*`);
   }
 
-  const dateType = dateOptions[idx];
-  const dateLabel = dateType === 'tomorrow' ? 'Besok' : dateType === 'aftertomorrow' ? 'Lusa' : 'Hari Ini';
+  const chosenDate = dateOptions[idx];
+  const timeSlots =
+    Array.isArray(settings?.timeSlots) && settings.timeSlots.length > 0
+      ? settings.timeSlots
+      : DEFAULT_TIME_SLOTS;
 
   waUserStates.set(jid, {
     ...state,
     step: 'SELECT_TIME',
-    dateType,
+    offsetDays: Number(chosenDate.offsetDays) || 0,
+    dateLabel: chosenDate.label,
   });
 
-  return sendMessageToJid(jid,
+  let msg =
     `🕒 *Form Peminjaman Smart TV (Step 3/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Unit: *${state.assetName}*\nTanggal: *${dateLabel}*\n\n` +
-    `Pilih Jam Mulai:\n\n` +
-    `*1.* 🕒 08:00    *4.* 🕒 13:00\n` +
-    `*2.* 🕒 09:00    *5.* 🕒 14:00\n` +
-    `*3.* 🕒 10:00    *6.* 🕒 15:00\n\n` +
-    `_Atau ketik jam khusus (misal: 14:30):_`
-  );
+    `Unit: *${state.assetName}*\nTanggal: *${chosenDate.label}*\n\n` +
+    `Pilih Jam Mulai:\n\n`;
+
+  timeSlots.forEach((slot, i) => {
+    msg += `*${i + 1}.* 🕒 ${slot}\n`;
+  });
+  msg += `\n_Atau ketik jam khusus (misal: 14:30):_`;
+
+  return sendMessageToJid(jid, msg);
 }
 
-async function handleSelectTime(jid, input, state) {
-  const timeOptions = [8, 9, 10, 13, 14, 15];
+async function handleSelectTime(jid, input, state, settings) {
+  const timeSlots =
+    Array.isArray(settings?.timeSlots) && settings.timeSlots.length > 0
+      ? settings.timeSlots
+      : DEFAULT_TIME_SLOTS;
   let startHour, startMin = 0;
 
   const idx = parseInt(input, 10);
-  if (idx >= 1 && idx <= 6) {
-    startHour = timeOptions[idx - 1];
+  if (/^\d+$/.test(input) && idx >= 1 && idx <= timeSlots.length) {
+    const [h, m] = timeSlots[idx - 1].split(':');
+    startHour = parseInt(h, 10);
+    startMin = parseInt(m, 10) || 0;
   } else if (input.includes(':')) {
     const parts = input.split(':');
     startHour = parseInt(parts[0], 10);
@@ -1472,11 +1541,15 @@ async function handleSelectTime(jid, input, state) {
       return sendMessageToJid(jid, `⚠️ Format jam tidak valid. Gunakan format HH:MM (misal: 14:30)`);
     }
   } else {
-    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1-6* atau ketik jam (misal: 14:30)`);
+    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1-${timeSlots.length}* atau ketik jam (misal: 14:30)`);
   }
 
   const timeFormatted = `${String(startHour).padStart(2, '0')}:${String(startMin).padStart(2, '0')}`;
-  const dateLabel = state.dateType === 'tomorrow' ? 'Besok' : state.dateType === 'aftertomorrow' ? 'Lusa' : 'Hari Ini';
+  const dateLabel = state.dateLabel || 'Hari Ini';
+  const durationOptions =
+    Array.isArray(settings?.durationOptions) && settings.durationOptions.length > 0
+      ? settings.durationOptions
+      : DEFAULT_DURATION_OPTIONS;
 
   waUserStates.set(jid, {
     ...state,
@@ -1485,39 +1558,45 @@ async function handleSelectTime(jid, input, state) {
     startMin,
   });
 
-  return sendMessageToJid(jid,
+  let msg =
     `⏱️ *Form Peminjaman Smart TV (Step 4/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
     `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\n\n` +
-    `Pilih durasi peminjaman:\n\n` +
-    `*1.* ⏱️ 1 Jam\n` +
-    `*2.* ⏱️ 2 Jam\n` +
-    `*3.* ⏱️ 4 Jam (Setengah Hari)\n` +
-    `*4.* ⏱️ 8 Jam (Seharian Kerja)\n\n` +
-    `_Balas dengan angka:_`
-  );
+    `Pilih durasi peminjaman:\n\n`;
+
+  durationOptions.forEach((d, i) => {
+    msg += `*${i + 1}.* ⏱️ ${d.label}\n`;
+  });
+  msg += `\n_Balas dengan angka:_`;
+
+  return sendMessageToJid(jid, msg);
 }
 
 async function handleSelectDuration(jid, input, state, settings) {
-  const durationOptions = [1, 2, 4, 8];
+  const durationOptions =
+    Array.isArray(settings?.durationOptions) && settings.durationOptions.length > 0
+      ? settings.durationOptions
+      : DEFAULT_DURATION_OPTIONS;
   const idx = parseInt(input, 10) - 1;
   if (isNaN(idx) || idx < 0 || idx >= durationOptions.length) {
-    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1* sampai *4*`);
+    return sendMessageToJid(jid, `⚠️ Pilihan tidak valid. Balas angka *1* sampai *${durationOptions.length}*`);
   }
 
-  const durationHours = durationOptions[idx];
+  const chosenDuration = durationOptions[idx];
+  const durationHours = Number(chosenDuration.hours) || 1;
   const timeFormatted = `${String(state.startHour).padStart(2, '0')}:${String(state.startMin).padStart(2, '0')}`;
-  const dateLabel = state.dateType === 'tomorrow' ? 'Besok' : state.dateType === 'aftertomorrow' ? 'Lusa' : 'Hari Ini';
+  const dateLabel = state.dateLabel || 'Hari Ini';
   const purposesList = Array.isArray(settings?.purposes) && settings.purposes.length > 0 ? settings.purposes : PURPOSES;
 
   waUserStates.set(jid, {
     ...state,
     step: 'SELECT_PURPOSE',
     durationHours,
+    durationLabel: chosenDuration.label,
   });
 
   let purposeMsg =
     `📋 *Form Peminjaman Smart TV (Step 5/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-    `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\nDurasi: *${durationHours} Jam*\n\n` +
+    `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\nDurasi: *${chosenDuration.label}*\n\n` +
     `Pilih keperluan:\n\n`;
 
   purposesList.forEach((p, i) => {
@@ -1551,10 +1630,11 @@ async function handleSelectPurpose(jid, input, state, settings) {
 
   // Calculate dates
   let tglPinjam = new Date();
-  if (state.dateType === 'tomorrow') {
-    tglPinjam.setDate(tglPinjam.getDate() + 1);
-  } else if (state.dateType === 'aftertomorrow') {
-    tglPinjam.setDate(tglPinjam.getDate() + 2);
+  const offsetDays = state.offsetDays !== undefined
+    ? Number(state.offsetDays) || 0
+    : state.dateType === 'tomorrow' ? 1 : state.dateType === 'aftertomorrow' ? 2 : 0;
+  if (offsetDays > 0) {
+    tglPinjam.setDate(tglPinjam.getDate() + offsetDays);
   }
   tglPinjam.setHours(state.startHour || 9, state.startMin || 0, 0, 0);
 

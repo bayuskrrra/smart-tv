@@ -18,6 +18,18 @@ export const DEFAULT_SETTINGS = {
     'Training & Workshop',
     'Event Perusahaan',
   ],
+  durationOptions: [
+    { hours: 1, label: '1 Jam' },
+    { hours: 2, label: '2 Jam' },
+    { hours: 4, label: '4 Jam (Setengah Hari)' },
+    { hours: 8, label: '8 Jam (Seharian Kerja)' },
+  ],
+  timeSlots: ['08:00', '09:00', '10:00', '13:00', '14:00', '15:00'],
+  dateOptions: [
+    { offsetDays: 0, label: 'Hari Ini' },
+    { offsetDays: 1, label: 'Besok' },
+    { offsetDays: 2, label: 'Lusa (2 Hari Lagi)' },
+  ],
 };
 
 export const DEFAULT_MENU_ITEMS = [
@@ -146,6 +158,30 @@ export async function updateChatbotSettings(data) {
   }
   if (Array.isArray(data.purposes)) {
     updateData.purposes = data.purposes.map((p) => String(p).trim()).filter(Boolean);
+  }
+  if (Array.isArray(data.durationOptions)) {
+    const cleaned = data.durationOptions
+      .map((d) => ({
+        hours: Math.max(1, parseInt(d?.hours, 10) || 1),
+        label: String(d?.label || `${d?.hours || 1} Jam`).trim(),
+      }))
+      .filter((d) => d.label);
+    if (cleaned.length > 0) updateData.durationOptions = cleaned;
+  }
+  if (Array.isArray(data.timeSlots)) {
+    const cleaned = data.timeSlots
+      .map((t) => String(t).trim())
+      .filter((t) => /^\d{1,2}:\d{2}$/.test(t));
+    if (cleaned.length > 0) updateData.timeSlots = cleaned;
+  }
+  if (Array.isArray(data.dateOptions)) {
+    const cleaned = data.dateOptions
+      .map((d) => ({
+        offsetDays: Math.max(0, parseInt(d?.offsetDays, 10) || 0),
+        label: String(d?.label || '').trim(),
+      }))
+      .filter((d) => d.label);
+    if (cleaned.length > 0) updateData.dateOptions = cleaned;
   }
 
   return prisma.chatbotSetting.update({
@@ -303,3 +339,79 @@ export async function deleteSessionById(id) {
     where: { id },
   });
 }
+
+// ============================================================
+// Live Dashboard Facts & Template Variable Renderer
+// ============================================================
+
+export async function getLiveDashboardFacts() {
+  const [assets, activeLoans, pendingCount, overdueCount] = await Promise.all([
+    prisma.asset.findMany({ orderBy: { namaTv: 'asc' } }),
+    prisma.loan.findMany({
+      where: { status: { in: ['ONGOING', 'OVERDUE', 'APPROVED'] } },
+      include: {
+        asset: { select: { namaTv: true, lokasi: true } },
+        user: { select: { nama: true, departemen: true } },
+      },
+      orderBy: { tglPinjam: 'asc' },
+    }),
+    prisma.loan.count({ where: { status: 'PENDING' } }),
+    prisma.loan.count({ where: { status: 'OVERDUE' } }),
+  ]);
+
+  const availableAssets = assets.filter((a) => a.status === 'TERSEDIA');
+  const borrowedAssets = assets.filter((a) => a.status === 'DIPINJAM');
+  const maintenanceAssets = assets.filter((a) => a.status === 'MAINTENANCE' || a.status === 'RUSAK');
+
+  return {
+    totalTv: assets.length,
+    tvTersedia: availableAssets.length,
+    tvDipinjam: borrowedAssets.length,
+    tvMaintenance: maintenanceAssets.length,
+    pendingCount,
+    overdueCount,
+    availableAssets,
+    borrowedAssets,
+    activeLoans,
+  };
+}
+
+export async function renderChatbotVariables(templateText) {
+  if (!templateText || !templateText.includes('{{')) return templateText;
+
+  const facts = await getLiveDashboardFacts();
+
+  const daftarDipinjam =
+    facts.activeLoans.length === 0
+      ? '_Tidak ada Smart TV yang sedang dipinjam saat ini._'
+      : facts.activeLoans
+          .map((l, i) => {
+            const kembali = new Date(l.tglKembaliRencana).toLocaleString('id-ID', {
+              day: 'numeric',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+            const badge = l.status === 'OVERDUE' ? '🔴 Terlambat' : l.status === 'ONGOING' ? '🟢 Dipinjam' : '🟡 Disetujui';
+            return `${i + 1}. *${l.asset.namaTv}* [${badge}]\n   👤 ${l.user.nama} (${l.user.departemen || '-'})\n   ⏰ Sampai: ${kembali}`;
+          })
+          .join('\n');
+
+  const daftarTersedia =
+    facts.availableAssets.length === 0
+      ? '_Semua unit Smart TV sedang terpakai atau maintenance._'
+      : facts.availableAssets
+          .map((a, i) => `${i + 1}. *${a.namaTv}* (${a.ukuran}, ${a.merk}) — 📍 ${a.lokasi}`)
+          .join('\n');
+
+  return templateText
+    .replace(/\{\{total_tv\}\}/g, String(facts.totalTv))
+    .replace(/\{\{tv_tersedia\}\}/g, String(facts.tvTersedia))
+    .replace(/\{\{tv_dipinjam\}\}/g, String(facts.tvDipinjam))
+    .replace(/\{\{tv_maintenance\}\}/g, String(facts.tvMaintenance))
+    .replace(/\{\{pending_count\}\}/g, String(facts.pendingCount))
+    .replace(/\{\{overdue_count\}\}/g, String(facts.overdueCount))
+    .replace(/\{\{daftar_dipinjam\}\}/g, daftarDipinjam)
+    .replace(/\{\{daftar_tersedia\}\}/g, daftarTersedia);
+}
+

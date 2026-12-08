@@ -159,6 +159,9 @@ model ChatbotSetting {
   requireLogin          Boolean  @default(true) @map("require_login")
   sessionTimeoutMinutes Int      @default(60) @map("session_timeout_minutes")
   purposes              Json     @default("[\"Rapat Internal\",\"Presentasi Client\",\"Training & Workshop\",\"Event Perusahaan\"]")
+  durationOptions       Json     @default("[{\"hours\":1,\"label\":\"1 Jam\"},{\"hours\":2,\"label\":\"2 Jam\"},{\"hours\":4,\"label\":\"4 Jam (Setengah Hari)\"},{\"hours\":8,\"label\":\"8 Jam (Seharian Kerja)\"}]") @map("duration_options")
+  timeSlots             Json     @default("[\"08:00\",\"09:00\",\"10:00\",\"13:00\",\"14:00\",\"15:00\"]") @map("time_slots")
+  dateOptions           Json     @default("[{\"offsetDays\":0,\"label\":\"Hari Ini\"},{\"offsetDays\":1,\"label\":\"Besok\"},{\"offsetDays\":2,\"label\":\"Lusa (2 Hari Lagi)\"}]") @map("date_options")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   @@map("chatbot_settings")

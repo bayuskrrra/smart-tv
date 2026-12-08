@@ -20,7 +20,20 @@ import {
   Lock,
   Unlock,
   Eye,
+  Sliders,
+  Tv,
 } from 'lucide-react';
+
+const LIVE_FACT_VARS = [
+  { key: '{{total_tv}}', label: 'Total TV' },
+  { key: '{{tv_tersedia}}', label: 'TV Tersedia' },
+  { key: '{{tv_dipinjam}}', label: 'TV Dipinjam' },
+  { key: '{{tv_maintenance}}', label: 'TV Maintenance' },
+  { key: '{{pending_count}}', label: 'Antrean Pending' },
+  { key: '{{overdue_count}}', label: 'Terlambat' },
+  { key: '{{daftar_dipinjam}}', label: 'Daftar Sedang Dipinjam' },
+  { key: '{{daftar_tersedia}}', label: 'Daftar TV Tersedia' },
+];
 
 const ACTION_TYPE_LABELS = {
   BUILTIN_LOGIN: 'Login Akun',
@@ -37,11 +50,17 @@ export default function ChatbotSettingsPage() {
   const [settings, setSettings] = useState(null);
   const [menus, setMenus] = useState([]);
   const [sessions, setSessions] = useState([]);
+  const [liveFacts, setLiveFacts] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('menus'); // 'menus' | 'general' | 'sessions'
+  const [activeTab, setActiveTab] = useState('menus'); // 'menus' | 'wizard' | 'general' | 'sessions'
   const [toast, setToast] = useState(null);
   const [newPurpose, setNewPurpose] = useState('');
+  const [newDurationHours, setNewDurationHours] = useState('');
+  const [newDurationLabel, setNewDurationLabel] = useState('');
+  const [newTimeSlot, setNewTimeSlot] = useState('');
+  const [newDateOffset, setNewDateOffset] = useState('0');
+  const [newDateLabel, setNewDateLabel] = useState('');
 
   // Modal state for Add/Edit Menu Item
   const [modalOpen, setModalOpen] = useState(false);
@@ -70,6 +89,7 @@ export default function ChatbotSettingsPage() {
       ]);
       setSettings(configRes.data.settings);
       setMenus(configRes.data.menus || []);
+      setLiveFacts(configRes.data.liveFacts || null);
       setSessions(sessionsRes.data.sessions || []);
     } catch (err) {
       showToast('error', err.response?.data?.error || 'Gagal memuat pengaturan chatbot');
@@ -245,6 +265,66 @@ export default function ChatbotSettingsPage() {
     }));
   };
 
+  const addDurationOption = () => {
+    const hours = parseInt(newDurationHours, 10);
+    if (Number.isNaN(hours) || hours < 1) return;
+    const label = newDurationLabel.trim() || `${hours} Jam`;
+    setSettings((prev) => ({
+      ...prev,
+      durationOptions: [...(prev.durationOptions || []), { hours, label }],
+    }));
+    setNewDurationHours('');
+    setNewDurationLabel('');
+  };
+
+  const removeDurationOption = (idx) => {
+    setSettings((prev) => ({
+      ...prev,
+      durationOptions: (prev.durationOptions || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const addTimeSlot = () => {
+    const t = newTimeSlot.trim();
+    if (!/^\d{1,2}:\d{2}$/.test(t)) {
+      showToast('error', 'Format jam harus HH:MM (contoh: 11:30)');
+      return;
+    }
+    const current = settings?.timeSlots || [];
+    if (current.includes(t)) return;
+    setSettings((prev) => ({
+      ...prev,
+      timeSlots: [...current, t],
+    }));
+    setNewTimeSlot('');
+  };
+
+  const removeTimeSlot = (idx) => {
+    setSettings((prev) => ({
+      ...prev,
+      timeSlots: (prev.timeSlots || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const addDateOption = () => {
+    const label = newDateLabel.trim();
+    const offsetDays = Math.max(0, parseInt(newDateOffset, 10) || 0);
+    if (!label) return;
+    setSettings((prev) => ({
+      ...prev,
+      dateOptions: [...(prev.dateOptions || []), { offsetDays, label }],
+    }));
+    setNewDateOffset('0');
+    setNewDateLabel('');
+  };
+
+  const removeDateOption = (idx) => {
+    setSettings((prev) => ({
+      ...prev,
+      dateOptions: (prev.dateOptions || []).filter((_, i) => i !== idx),
+    }));
+  };
+
   const previewText = useMemo(() => {
     if (!settings) return '';
     const activeItems = menus.filter((m) => m.isActive);
@@ -321,6 +401,35 @@ export default function ChatbotSettingsPage() {
         </div>
       )}
 
+      {/* Live Dashboard Facts Bar */}
+      {liveFacts && (
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="card p-3 flex items-center gap-3">
+            <div className="p-2 rounded-lg bg-slate-100 text-slate-700"><Tv className="w-4 h-4" /></div>
+            <div>
+              <p className="text-[11px] text-slate-500">Total Smart TV</p>
+              <p className="text-base font-bold text-slate-900">{liveFacts.totalTv}</p>
+            </div>
+          </div>
+          <div className="card p-3">
+            <p className="text-[11px] text-emerald-600 font-medium">🟢 Tersedia</p>
+            <p className="text-base font-bold text-slate-900 mt-0.5">{liveFacts.tvTersedia}</p>
+          </div>
+          <div className="card p-3">
+            <p className="text-[11px] text-blue-600 font-medium">🔵 Sedang Dipinjam</p>
+            <p className="text-base font-bold text-slate-900 mt-0.5">{liveFacts.tvDipinjam}</p>
+          </div>
+          <div className="card p-3">
+            <p className="text-[11px] text-amber-600 font-medium">⏳ Menunggu ACC</p>
+            <p className="text-base font-bold text-slate-900 mt-0.5">{liveFacts.pendingCount}</p>
+          </div>
+          <div className="card p-3">
+            <p className="text-[11px] text-rose-600 font-medium">🛠️ Maintenance/Rusak</p>
+            <p className="text-base font-bold text-slate-900 mt-0.5">{liveFacts.tvMaintenance}</p>
+          </div>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <button
@@ -333,6 +442,17 @@ export default function ChatbotSettingsPage() {
         >
           <MessageSquare className="w-3.5 h-3.5" />
           Daftar Menu & Preview ({menus.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('wizard')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${
+            activeTab === 'wizard'
+              ? 'bg-slate-900 text-white'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          Opsi Form Peminjaman (Jam & Durasi)
         </button>
         <button
           onClick={() => setActiveTab('general')}
@@ -495,6 +615,188 @@ export default function ChatbotSettingsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: Opsi Form Peminjaman (Durasi, Jam, Tanggal, Keperluan) */}
+      {activeTab === 'wizard' && settings && (
+        <form onSubmit={handleSaveSettings} className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Pilihan Durasi (Berapa Jam) */}
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <Clock className="w-4 h-4 text-slate-700" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Pilihan Durasi Peminjaman (Berapa Jam)</h2>
+                  <p className="text-[11px] text-slate-500">Muncul di Step 4 saat pengguna meminjam TV lewat WhatsApp.</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2">
+                <input
+                  type="number"
+                  min="1"
+                  max="72"
+                  value={newDurationHours}
+                  onChange={(e) => setNewDurationHours(e.target.value)}
+                  placeholder="Jam (mis: 3)"
+                  className="field col-span-2"
+                />
+                <input
+                  type="text"
+                  value={newDurationLabel}
+                  onChange={(e) => setNewDurationLabel(e.target.value)}
+                  placeholder="Label (mis: 3 Jam Pelajaran)"
+                  className="field col-span-2"
+                />
+                <button type="button" onClick={addDurationOption} className="btn btn-secondary text-xs col-span-1">
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {(settings.durationOptions || []).map((d, idx) => (
+                  <div key={idx} className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                    <span>
+                      <strong>{idx + 1}.</strong> {d.label} <span className="text-slate-400">({d.hours} jam)</span>
+                    </span>
+                    <button type="button" onClick={() => removeDurationOption(idx)} className="text-slate-400 hover:text-rose-600">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Pilihan Jam Mulai */}
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <Clock className="w-4 h-4 text-slate-700" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Pilihan Jam Mulai</h2>
+                  <p className="text-[11px] text-slate-500">Muncul di Step 3 (pengguna tetap bisa ketik jam manual).</p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newTimeSlot}
+                  onChange={(e) => setNewTimeSlot(e.target.value)}
+                  placeholder="Format HH:MM (mis: 11:00)"
+                  className="field"
+                />
+                <button type="button" onClick={addTimeSlot} className="btn btn-secondary text-xs flex-shrink-0">
+                  <Plus className="w-3.5 h-3.5" /> Tambah
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {(settings.timeSlots || []).map((slot, idx) => (
+                  <span key={idx} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-xs font-medium">
+                    🕒 {slot}
+                    <button type="button" onClick={() => removeTimeSlot(idx)} className="text-slate-400 hover:text-rose-600">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* Pilihan Tanggal Mulai */}
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <Sliders className="w-4 h-4 text-slate-700" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Pilihan Tanggal Mulai</h2>
+                  <p className="text-[11px] text-slate-500">Offset hari dari hari ini (0 = Hari Ini, 1 = Besok, dst).</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-5 gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  max="30"
+                  value={newDateOffset}
+                  onChange={(e) => setNewDateOffset(e.target.value)}
+                  placeholder="Hari +N"
+                  className="field col-span-1"
+                />
+                <input
+                  type="text"
+                  value={newDateLabel}
+                  onChange={(e) => setNewDateLabel(e.target.value)}
+                  placeholder="Label (mis: 3 Hari Lagi)"
+                  className="field col-span-3"
+                />
+                <button type="button" onClick={addDateOption} className="btn btn-secondary text-xs col-span-1">
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {(settings.dateOptions || []).map((d, idx) => (
+                  <div key={idx} className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                    <span>
+                      <strong>{idx + 1}.</strong> {d.label} <span className="text-slate-400">(+{d.offsetDays} hari)</span>
+                    </span>
+                    <button type="button" onClick={() => removeDateOption(idx)} className="text-slate-400 hover:text-rose-600">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Daftar Keperluan */}
+            <div className="card p-5 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                <MessageSquare className="w-4 h-4 text-slate-700" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Daftar Pilihan Keperluan</h2>
+                  <p className="text-[11px] text-slate-500">Muncul di Step 5 sebelum pengajuan dikirim.</p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newPurpose}
+                  onChange={(e) => setNewPurpose(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addPurpose();
+                    }
+                  }}
+                  placeholder="Tambah keperluan baru..."
+                  className="field"
+                />
+                <button type="button" onClick={addPurpose} className="btn btn-secondary text-xs flex-shrink-0">
+                  <Plus className="w-3.5 h-3.5" /> Tambah
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {(settings.purposes || []).map((p, idx) => (
+                  <span key={idx} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium">
+                    {p}
+                    <button type="button" onClick={() => removePurpose(idx)} className="text-slate-400 hover:text-rose-600">
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button type="submit" disabled={saving} className="btn btn-primary text-xs">
+              <Save className="w-3.5 h-3.5" />
+              {saving ? 'Menyimpan...' : 'Simpan Opsi Form Peminjaman'}
+            </button>
+          </div>
+        </form>
       )}
 
       {/* TAB 2: General & Session Settings */}
@@ -780,6 +1082,29 @@ export default function ChatbotSettingsPage() {
                     className="field"
                     placeholder="Tulis balasan pesan WhatsApp saat pengguna mengetik keyword ini..."
                   />
+                  <div className="mt-2">
+                    <p className="text-[11px] text-slate-500 mb-1.5">
+                      Klik variabel untuk menyisipkan <strong>Data Fakta Dashboard</strong> secara real-time:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {LIVE_FACT_VARS.map((v) => (
+                        <button
+                          key={v.key}
+                          type="button"
+                          onClick={() =>
+                            setMenuForm((prev) => ({
+                              ...prev,
+                              responseText: (prev.responseText || '') + (prev.responseText ? ' ' : '') + v.key,
+                            }))
+                          }
+                          className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-mono text-slate-700 border border-slate-200"
+                          title={`Sisipkan ${v.key}`}
+                        >
+                          + {v.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 

@@ -7,12 +7,16 @@ import {
   resetChatbotConfig,
   listActiveSessions,
   deleteSessionById,
+  getLiveDashboardFacts,
 } from '../services/chatbotConfig.service.js';
 
 export async function getConfig(req, res) {
   try {
-    const config = await getChatbotConfig();
-    res.json(config);
+    const [config, liveFacts] = await Promise.all([
+      getChatbotConfig(),
+      getLiveDashboardFacts(),
+    ]);
+    res.json({ ...config, liveFacts });
   } catch (error) {
     console.error('Error getting chatbot config:', error);
     res.status(500).json({ error: 'Gagal memuat pengaturan chatbot' });
