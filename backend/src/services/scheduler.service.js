@@ -7,6 +7,54 @@ const prisma = new PrismaClient();
 export function initScheduler() {
   console.log('⏰ Scheduler initialized');
 
+  // Every 5 minutes: activate scheduled APPROVED loans when their start time arrives,
+  // and release assets that have no active ONGOING/OVERDUE loan right now.
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      const now = new Date();
+      const dueApproved = await prisma.loan.findMany({
+        where: {
+          status: 'APPROVED',
+          tglPinjam: { lte: now },
+          tglKembaliRencana: { gt: now },
+        },
+      });
+
+      for (const loan of dueApproved) {
+        await prisma.loan.update({
+          where: { id: loan.id },
+          data: { status: 'ONGOING' },
+        });
+        await prisma.asset.update({
+          where: { id: loan.assetId },
+          data: { status: 'DIPINJAM' },
+        });
+      }
+
+      // Release assets stuck as DIPINJAM when no ONGOING/OVERDUE loan exists
+      const borrowedAssets = await prisma.asset.findMany({
+        where: { status: 'DIPINJAM' },
+        include: {
+          loans: {
+            where: { status: { in: ['ONGOING', 'OVERDUE'] } },
+            select: { id: true },
+          },
+        },
+      });
+
+      for (const asset of borrowedAssets) {
+        if (asset.loans.length === 0) {
+          await prisma.asset.update({
+            where: { id: asset.id },
+            data: { status: 'TERSEDIA' },
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Schedule activation error:', error);
+    }
+  });
+
   // Check overdue loans every hour
   cron.schedule('0 * * * *', async () => {
     console.log('🔍 Checking for overdue loans...');

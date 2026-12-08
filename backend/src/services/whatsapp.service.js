@@ -588,25 +588,31 @@ async function processLoanAction(loanId, action, groupJid, quotedId) {
         return;
       }
 
+      const now = new Date();
+      const startsNow = new Date(loan.tglPinjam).getTime() <= now.getTime() + 15 * 60 * 1000;
+      const newLoanStatus = startsNow ? 'ONGOING' : 'APPROVED';
+
       await prisma.loan.update({
         where: { id: loanId },
-        data: { status: 'ONGOING', approvedBy: adminUser?.id || null, catatanAdmin: 'Disetujui via WhatsApp' },
+        data: { status: newLoanStatus, approvedBy: adminUser?.id || null, catatanAdmin: 'Disetujui via WhatsApp' },
       });
 
-      await prisma.asset.update({
-        where: { id: loan.assetId },
-        data: { status: 'DIPINJAM' },
-      });
+      if (startsNow) {
+        await prisma.asset.update({
+          where: { id: loan.assetId },
+          data: { status: 'DIPINJAM' },
+        });
 
-      await prisma.handoverLog.create({
-        data: { loanId, tipe: 'PENGAMBILAN', kondisi: 'Baik', catatan: 'Disetujui otomatis via WhatsApp' },
-      });
+        await prisma.handoverLog.create({
+          data: { loanId, tipe: 'PENGAMBILAN', kondisi: 'Baik', catatan: 'Disetujui otomatis via WhatsApp' },
+        });
+      }
 
       await prisma.notification.create({
         data: {
           userId: loan.user.id,
-          title: loan.isExtension ? 'Perpanjangan Disetujui' : 'Peminjaman Disetujui & Aktif',
-          message: `Peminjaman ${loan.asset.namaTv} Anda telah disetujui.`,
+          title: loan.isExtension ? 'Perpanjangan Disetujui' : startsNow ? 'Peminjaman Disetujui & Aktif' : 'Peminjaman Disetujui (Terjadwal)',
+          message: `Peminjaman ${loan.asset.namaTv} Anda telah disetujui untuk ${new Date(loan.tglPinjam).toLocaleString('id-ID')}.`,
           type: 'approval',
           refId: loan.id,
         },
@@ -614,22 +620,28 @@ async function processLoanAction(loanId, action, groupJid, quotedId) {
 
       if (loan.user.whatsappJid) {
         console.log(`[WhatsApp] Sending approval to borrower: ${loan.user.whatsappJid}`);
+        const statusInfo = startsNow
+          ? `Unit *${loan.asset.namaTv}* siap digunakan sekarang.`
+          : `Jadwal peminjaman *${loan.asset.namaTv}* telah disetujui (terjadwal).\nMulai: ${new Date(loan.tglPinjam).toLocaleString('id-ID')}`;
         await sendMessageToJid(
           loan.user.whatsappJid,
-          `*Peminjaman Smart TV Disetujui!*\n\nUnit *${loan.asset.namaTv}* siap digunakan.\nSampai: ${new Date(loan.tglKembaliRencana).toLocaleString('id-ID')}`
+          `*Peminjaman Smart TV Disetujui!*\n\n${statusInfo}\nSampai: ${new Date(loan.tglKembaliRencana).toLocaleString('id-ID')}`
         );
       } else {
         console.log(`[WhatsApp] Borrower ${loan.user.nama} has no whatsappJid`);
       }
 
       await sendMessageToJid(groupJid,
-        `✅ *PEMINJAMAN DISETUJUI*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+        `✅ *PEMINJAMAN DISETUJUI (${startsNow ? 'AKTIF' : 'TERJADWAL'})*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
         `📺 *Unit TV:* ${loan.asset.namaTv}\n` +
         `👤 *Peminjam:* ${loan.user.nama}\n` +
         `📱 *No. HP:* ${loan.user.noHp || '-'}\n` +
         `🏢 *Departemen:* ${loan.user.departemen || '-'}\n` +
+        `📅 *Mulai:* ${new Date(loan.tglPinjam).toLocaleString('id-ID')}\n` +
         `📅 *Sampai:* ${new Date(loan.tglKembaliRencana).toLocaleString('id-ID')}\n\n` +
-        `_Status peminjaman aktif & notifikasi telah dikirim ke peminjam._`
+        (startsNow
+          ? `_Status peminjaman aktif & notifikasi telah dikirim ke peminjam._`
+          : `_Jadwal disetujui. Unit tetap tersedia untuk hari/jam lain sampai jadwal mulai._`)
       );
     } else {
       await prisma.loan.update({
@@ -1378,36 +1390,27 @@ async function handlePinjamCommand(jid, sessionUser = null) {
   }
 
   const facts = await getLiveDashboardFacts();
-  const availableAssets = facts.availableAssets;
+  const bookableAssets = facts.bookableAssets || facts.availableAssets;
 
-  if (availableAssets.length === 0) {
-    let msg = `Maaf, saat ini seluruh unit Smart TV (${facts.totalTv} unit) sedang dipinjam atau dalam maintenance.\n`;
-    if (facts.activeLoans.length > 0) {
-      msg += `\n*Sedang Dipinjam:*\n`;
-      facts.activeLoans.forEach((l) => {
-        const kembali = new Date(l.tglKembaliRencana).toLocaleString('id-ID', {
-          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-        });
-        msg += `• ${l.asset.namaTv} (${l.user.nama}) s/d ${kembali}\n`;
-      });
-    }
-    return sendMessageToJid(jid, msg);
+  if (bookableAssets.length === 0) {
+    return sendMessageToJid(
+      jid,
+      `Maaf, saat ini seluruh unit Smart TV (${facts.totalTv} unit) sedang dalam maintenance atau rusak.`
+    );
   }
 
   let tvList = `*Form Peminjaman Smart TV (Step 1/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n`;
-  tvList += `Tersedia: *${facts.tvTersedia}* dari *${facts.totalTv}* unit\n\nPilih unit Smart TV:\n\n`;
-  availableAssets.forEach((tv, idx) => {
-    tvList += `*${idx + 1}.* ${tv.namaTv} (${tv.lokasi})\n`;
+  tvList += `Unit dapat dipinjam selama jadwal hari/jam yang dipilih tidak bentrok.\n\nPilih unit Smart TV:\n\n`;
+  bookableAssets.forEach((tv, idx) => {
+    const statusLabel = tv.status === 'DIPINJAM' ? 'Sedang dipakai hari ini (bisa booking hari/jam lain)' : 'Tersedia';
+    tvList += `*${idx + 1}.* ${tv.namaTv} (${tv.lokasi}) — _${statusLabel}_\n`;
   });
-  if (facts.activeLoans.length > 0) {
-    tvList += `\nℹ _Sedang dipinjam: ${facts.activeLoans.map((l) => `${l.asset.namaTv} (${l.user.nama})`).join(', ')}_\n`;
-  }
   tvList += `\n_Balas dengan *angka* untuk memilih:_`;
 
   waUserStates.set(jid, {
     step: 'SELECT_TV',
     userId: user.id,
-    assets: availableAssets.map((a) => ({ id: a.id, name: a.namaTv, lokasi: a.lokasi })),
+    assets: bookableAssets.map((a) => ({ id: a.id, name: a.namaTv, lokasi: a.lokasi })),
   });
 
   return sendMessageToJid(jid, tvList);

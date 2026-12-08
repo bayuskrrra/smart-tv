@@ -361,6 +361,7 @@ export async function getLiveDashboardFacts() {
 
   const availableAssets = assets.filter((a) => a.status === 'TERSEDIA');
   const borrowedAssets = assets.filter((a) => a.status === 'DIPINJAM');
+  const bookableAssets = assets.filter((a) => a.status === 'TERSEDIA' || a.status === 'DIPINJAM');
   const maintenanceAssets = assets.filter((a) => a.status === 'MAINTENANCE' || a.status === 'RUSAK');
 
   return {
@@ -371,6 +372,7 @@ export async function getLiveDashboardFacts() {
     pendingCount,
     overdueCount,
     availableAssets,
+    bookableAssets,
     borrowedAssets,
     activeLoans,
   };
