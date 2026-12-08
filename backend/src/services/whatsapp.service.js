@@ -1479,9 +1479,120 @@ async function handleSelectTv(jid, input, state, settings) {
   dateOptions.forEach((d, i) => {
     msg += `*${i + 1}.* ${d.label}\n`;
   });
-  msg += `\n_Balas dengan angka:_`;
+  msg += `\n_Balas angka atau ketik tanggal bebas (misal: 14 November atau 14/11/2026):_`;
 
   return sendMessageToJid(jid, msg);
+}
+
+const MONTH_MAP = {
+  januari: 0, jan: 0,
+  februari: 1, feb: 1, pebruari: 1,
+  maret: 2, mar: 2,
+  april: 3, apr: 3,
+  mei: 4, may: 4,
+  juni: 5, jun: 5,
+  juli: 6, jul: 6,
+  agustus: 7, agu: 7, ags: 7, aug: 7,
+  september: 8, sep: 8, sept: 8,
+  oktober: 9, okt: 9, oct: 9,
+  november: 10, nov: 10, nopember: 10,
+  desember: 11, des: 11, dec: 11,
+};
+
+function parseCustomDateInput(input) {
+  const clean = input.trim().toLowerCase();
+  const now = new Date();
+  let day, month, year = now.getFullYear();
+
+  // Format: YYYY-MM-DD
+  let m = clean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) {
+    year = parseInt(m[1], 10);
+    month = parseInt(m[2], 10) - 1;
+    day = parseInt(m[3], 10);
+  } else {
+    // Format: DD/MM or DD-MM or DD/MM/YYYY or DD-MM-YYYY
+    m = clean.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+    if (m) {
+      day = parseInt(m[1], 10);
+      month = parseInt(m[2], 10) - 1;
+      if (m[3]) {
+        year = parseInt(m[3], 10);
+        if (year < 100) year += 2000;
+      }
+    } else {
+      // Format: "14 november" or "14 november 2026" or "tgl 14 november"
+      const stripped = clean.replace(/^(tanggal|tgl)\s+/, '');
+      m = stripped.match(/^(\d{1,2})\s+([a-z]+)(?:\s+(\d{2,4}))?$/);
+      if (m && MONTH_MAP[m[2]] !== undefined) {
+        day = parseInt(m[1], 10);
+        month = MONTH_MAP[m[2]];
+        if (m[3]) {
+          year = parseInt(m[3], 10);
+          if (year < 100) year += 2000;
+        }
+      }
+    }
+  }
+
+  if (day === undefined || month === undefined || month < 0 || month > 11 || day < 1 || day > 31) {
+    return null;
+  }
+
+  const parsed = new Date(year, month, day, 0, 0, 0, 0);
+  if (parsed.getFullYear() !== year || parsed.getMonth() !== month || parsed.getDate() !== day) {
+    return null;
+  }
+
+  const label = parsed.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  return { date: parsed, label };
+}
+
+function parseCustomDurationInput(input, durationOptions) {
+  const clean = input.trim().toLowerCase().replace(',', '.');
+
+  if (/^\d+$/.test(clean)) {
+    const num = parseInt(clean, 10);
+    if (num >= 1 && num <= durationOptions.length) {
+      const opt = durationOptions[num - 1];
+      return { hours: Number(opt.hours) || 1, label: opt.label };
+    }
+    if (num > durationOptions.length && num <= 720) {
+      return { hours: num, label: `${num} Jam` };
+    }
+    return null;
+  }
+
+  let m = clean.match(/^(\d+(?:\.\d+)?)\s*(jam|j)$/);
+  if (m) {
+    const hours = parseFloat(m[1]);
+    if (hours > 0 && hours <= 720) {
+      return { hours, label: `${hours} Jam` };
+    }
+  }
+
+  m = clean.match(/^(\d+(?:\.\d+)?)\s*(hari|hr|h)$/);
+  if (m) {
+    const days = parseFloat(m[1]);
+    if (days > 0 && days <= 30) {
+      return { hours: days * 24, label: `${days} Hari (${days * 24} Jam)` };
+    }
+  }
+
+  m = clean.match(/^(\d+)\s*(menit|mnt|m)$/);
+  if (m) {
+    const mins = parseInt(m[1], 10);
+    if (mins >= 15 && mins <= 1440) {
+      return { hours: mins / 60, label: `${mins} Menit` };
+    }
+  }
+
+  return null;
 }
 
 async function handleSelectDate(jid, input, state, settings) {
@@ -1489,12 +1600,34 @@ async function handleSelectDate(jid, input, state, settings) {
     Array.isArray(settings?.dateOptions) && settings.dateOptions.length > 0
       ? settings.dateOptions
       : DEFAULT_DATE_OPTIONS;
-  const idx = parseInt(input, 10) - 1;
-  if (isNaN(idx) || idx < 0 || idx >= dateOptions.length) {
-    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1* sampai *${dateOptions.length}*`);
+
+  let offsetDays = 0;
+  let customDateISO = null;
+  let dateLabel = '';
+
+  if (/^\d+$/.test(input)) {
+    const idx = parseInt(input, 10) - 1;
+    if (idx < 0 || idx >= dateOptions.length) {
+      return sendMessageToJid(
+        jid,
+        `Pilihan tidak valid. Balas angka *1-${dateOptions.length}* atau ketik tanggal (misal: *14 November* atau *14/11/2026*).`
+      );
+    }
+    const chosenDate = dateOptions[idx];
+    offsetDays = Number(chosenDate.offsetDays) || 0;
+    dateLabel = chosenDate.label;
+  } else {
+    const parsedCustom = parseCustomDateInput(input);
+    if (!parsedCustom) {
+      return sendMessageToJid(
+        jid,
+        `Format tanggal tidak valid. Balas angka *1-${dateOptions.length}* atau ketik tanggal (misal: *14 November* atau *14/11/2026*).`
+      );
+    }
+    customDateISO = parsedCustom.date.toISOString();
+    dateLabel = parsedCustom.label;
   }
 
-  const chosenDate = dateOptions[idx];
   const timeSlots =
     Array.isArray(settings?.timeSlots) && settings.timeSlots.length > 0
       ? settings.timeSlots
@@ -1503,19 +1636,20 @@ async function handleSelectDate(jid, input, state, settings) {
   waUserStates.set(jid, {
     ...state,
     step: 'SELECT_TIME',
-    offsetDays: Number(chosenDate.offsetDays) || 0,
-    dateLabel: chosenDate.label,
+    offsetDays,
+    customDateISO,
+    dateLabel,
   });
 
   let msg =
     `*Form Peminjaman Smart TV (Step 3/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
-    `Unit: *${state.assetName}*\nTanggal: *${chosenDate.label}*\n\n`+
+    `Unit: *${state.assetName}*\nTanggal: *${dateLabel}*\n\n`+
     `Pilih Jam Mulai:\n\n`;
 
   timeSlots.forEach((slot, i) => {
     msg += `*${i + 1}.* ${slot}\n`;
   });
-  msg += `\n_Atau ketik jam khusus (misal: 14:30):_`;
+  msg += `\n_Atau ketik jam bebas (misal: 14:30 atau 14.30):_`;
 
   return sendMessageToJid(jid, msg);
 }
@@ -1532,15 +1666,15 @@ async function handleSelectTime(jid, input, state, settings) {
     const [h, m] = timeSlots[idx - 1].split(':');
     startHour = parseInt(h, 10);
     startMin = parseInt(m, 10) || 0;
-  } else if (input.includes(':')) {
-    const parts = input.split(':');
+  } else if (/^\d{1,2}[:.]\d{2}$/.test(input.trim())) {
+    const parts = input.trim().split(/[:.]/);
     startHour = parseInt(parts[0], 10);
     startMin = parseInt(parts[1], 10) || 0;
-    if (isNaN(startHour) || startHour < 0 || startHour > 23) {
+    if (isNaN(startHour) || startHour < 0 || startHour > 23 || startMin < 0 || startMin > 59) {
       return sendMessageToJid(jid, `Format jam tidak valid. Gunakan format HH:MM (misal: 14:30)`);
     }
   } else {
-    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1-${timeSlots.length}* atau ketik jam (misal: 14:30)`);
+    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1-${timeSlots.length}* atau ketik jam bebas (misal: 14:30)`);
   }
 
   const timeFormatted = `${String(startHour).padStart(2, '0')}:${String(startMin).padStart(2, '0')}`;
@@ -1558,14 +1692,14 @@ async function handleSelectTime(jid, input, state, settings) {
   });
 
   let msg =
-    `⏱ *Form Peminjaman Smart TV (Step 4/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
+    `*Form Peminjaman Smart TV (Step 4/5)*\n━━━━━━━━━━━━━━━━━━━━━━━━━\n\n`+
     `Unit: *${state.assetName}*\nMulai: *${dateLabel} jam ${timeFormatted}*\n\n`+
     `Pilih durasi peminjaman:\n\n`;
 
   durationOptions.forEach((d, i) => {
-    msg += `*${i + 1}.* ⏱ ${d.label}\n`;
+    msg += `*${i + 1}.* ${d.label}\n`;
   });
-  msg += `\n_Balas dengan angka:_`;
+  msg += `\n_Balas angka atau ketik durasi bebas (misal: 3 jam atau 2 hari):_`;
 
   return sendMessageToJid(jid, msg);
 }
@@ -1575,13 +1709,16 @@ async function handleSelectDuration(jid, input, state, settings) {
     Array.isArray(settings?.durationOptions) && settings.durationOptions.length > 0
       ? settings.durationOptions
       : DEFAULT_DURATION_OPTIONS;
-  const idx = parseInt(input, 10) - 1;
-  if (isNaN(idx) || idx < 0 || idx >= durationOptions.length) {
-    return sendMessageToJid(jid, `Pilihan tidak valid. Balas angka *1* sampai *${durationOptions.length}*`);
+
+  const chosenDuration = parseCustomDurationInput(input, durationOptions);
+  if (!chosenDuration) {
+    return sendMessageToJid(
+      jid,
+      `Pilihan tidak valid. Balas angka *1-${durationOptions.length}* atau ketik durasi (misal: *3 jam* atau *2 hari*).`
+    );
   }
 
-  const chosenDuration = durationOptions[idx];
-  const durationHours = Number(chosenDuration.hours) || 1;
+  const durationHours = chosenDuration.hours;
   const timeFormatted = `${String(state.startHour).padStart(2, '0')}:${String(state.startMin).padStart(2, '0')}`;
   const dateLabel = state.dateLabel || 'Hari Ini';
   const purposesList = Array.isArray(settings?.purposes) && settings.purposes.length > 0 ? settings.purposes : PURPOSES;
@@ -1628,12 +1765,14 @@ async function handleSelectPurpose(jid, input, state, settings) {
   }
 
   // Calculate dates
-  let tglPinjam = new Date();
-  const offsetDays = state.offsetDays !== undefined
-    ? Number(state.offsetDays) || 0
-    : state.dateType === 'tomorrow' ? 1 : state.dateType === 'aftertomorrow' ? 2 : 0;
-  if (offsetDays > 0) {
-    tglPinjam.setDate(tglPinjam.getDate() + offsetDays);
+  let tglPinjam = state.customDateISO ? new Date(state.customDateISO) : new Date();
+  if (!state.customDateISO) {
+    const offsetDays = state.offsetDays !== undefined
+      ? Number(state.offsetDays) || 0
+      : state.dateType === 'tomorrow' ? 1 : state.dateType === 'aftertomorrow' ? 2 : 0;
+    if (offsetDays > 0) {
+      tglPinjam.setDate(tglPinjam.getDate() + offsetDays);
+    }
   }
   tglPinjam.setHours(state.startHour || 9, state.startMin || 0, 0, 0);
 
