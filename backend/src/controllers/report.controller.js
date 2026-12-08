@@ -150,17 +150,23 @@ export async function getLoanReport(req, res) {
 
 export async function exportReport(req, res) {
   try {
-    const { startDate, endDate, departemen, format = 'xlsx' } = req.query;
+    const { startDate, endDate, departemen, status, format = 'xlsx' } = req.query;
     const where = {};
 
-    if (startDate && endDate) {
-      where.createdAt = {
-        gte: new Date(startDate),
-        lte: new Date(endDate),
-      };
+    if (startDate || endDate) {
+      where.createdAt = {};
+      if (startDate) {
+        where.createdAt.gte = new Date(startDate);
+      }
+      if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        where.createdAt.lte = end;
+      }
     }
 
     if (departemen) where.departemen = departemen;
+    if (status) where.status = status;
 
     const loans = await prisma.loan.findMany({
       where,

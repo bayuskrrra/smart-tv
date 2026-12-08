@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import client from '../../api/client';
 import { 
   FileSpreadsheet, FileDown, Search, ShieldAlert, 
-  UserMinus, UserPlus, Filter, Calendar, AlertTriangle 
+  UserMinus, UserPlus, Filter, Calendar, AlertTriangle, Trash2 
 } from 'lucide-react';
 
 export default function ReportsPage() {
@@ -26,6 +26,10 @@ export default function ReportsPage() {
   const [blacklistReason, setBlacklistReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // History selection & deletion
+  const [selectedLoanIds, setSelectedLoanIds] = useState([]);
+  const [deleting, setDeleting] = useState(false);
+
   useEffect(() => {
     if (activeTab === 'REPORTS') {
       fetchReportData();
@@ -46,6 +50,7 @@ export default function ReportsPage() {
         }
       });
       setLoans(res.data.loans);
+      setSelectedLoanIds([]);
     } catch (err) {
       console.error('Failed to fetch reports:', err);
     } finally {
@@ -67,16 +72,70 @@ export default function ReportsPage() {
     }
   };
 
-  const handleExport = (format) => {
-    // Generate direct download link
-    const query = new URLSearchParams({
-      startDate,
-      endDate,
-      departemen: departemenFilter,
-      format
-    }).toString();
-    
-    window.open(`/api/reports/export?${query}`, '_blank');
+  const handleExport = async (format) => {
+    try {
+      const res = await client.get('/reports/export', {
+        params: {
+          startDate,
+          endDate,
+          departemen: departemenFilter,
+          status: statusFilter,
+          format,
+        },
+        responseType: 'blob',
+      });
+
+      const mimeType =
+        format === 'csv'
+          ? 'text/csv;charset=utf-8;'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const blob = new Blob([res.data], { type: mimeType });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `laporan-peminjaman.${format === 'csv' ? 'csv' : 'xlsx'}`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Gagal mengunduh laporan: ' + (err.response?.data?.error || err.message || 'Terjadi kesalahan'));
+    }
+  };
+
+  const toggleSelectLoan = (loanId) => {
+    setSelectedLoanIds((prev) =>
+      prev.includes(loanId) ? prev.filter((id) => id !== loanId) : [...prev, loanId]
+    );
+  };
+
+  const toggleSelectAll = () => {
+    if (loans.length === 0) return;
+    if (selectedLoanIds.length === loans.length) {
+      setSelectedLoanIds([]);
+    } else {
+      setSelectedLoanIds(loans.map((l) => l.id));
+    }
+  };
+
+  const handleDeleteLoans = async (ids) => {
+    if (!ids || ids.length === 0) return;
+    const msg =
+      ids.length === 1
+        ? 'Hapus 1 riwayat peminjaman ini? Tindakan ini tidak dapat dibatalkan.'
+        : `Hapus ${ids.length} riwayat peminjaman yang dipilih? Tindakan ini tidak dapat dibatalkan.`;
+    if (!window.confirm(msg)) return;
+
+    setDeleting(true);
+    try {
+      await client.delete('/loans', { data: { ids } });
+      setSelectedLoanIds((prev) => prev.filter((id) => !ids.includes(id)));
+      await fetchReportData();
+    } catch (err) {
+      alert('Gagal menghapus riwayat: ' + (err.response?.data?.error || err.message || err));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleOpenBlacklist = (user) => {
@@ -218,21 +277,35 @@ export default function ReportsPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-850">
-              <button
-                onClick={() => handleExport('csv')}
-                className="px-4 py-2 rounded-xl border border-slate-200 hover:border-slate-700 text-slate-700 font-bold text-xs transition-colors flex items-center"
-              >
-                <FileDown className="w-4 h-4 mr-1.5 text-slate-400" />
-                Export CSV
-              </button>
-              <button
-                onClick={() => handleExport('xlsx')}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shadow-md flex items-center"
-              >
-                <FileSpreadsheet className="w-4 h-4 mr-1.5" />
-                Export Excel (.xlsx)
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-850">
+              <div className="flex items-center gap-2">
+                {selectedLoanIds.length > 0 && (
+                  <button
+                    onClick={() => handleDeleteLoans(selectedLoanIds)}
+                    disabled={deleting}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold text-xs transition-colors shadow-sm flex items-center"
+                  >
+                    <Trash2 className="w-4 h-4 mr-1.5" />
+                    {deleting ? 'Menghapus...' : `Hapus Terpilih (${selectedLoanIds.length})`}
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  onClick={() => handleExport('csv')}
+                  className="px-4 py-2 rounded-xl border border-slate-200 hover:border-slate-700 text-slate-700 font-bold text-xs transition-colors flex items-center"
+                >
+                  <FileDown className="w-4 h-4 mr-1.5 text-slate-400" />
+                  Export CSV
+                </button>
+                <button
+                  onClick={() => handleExport('xlsx')}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors shadow-md flex items-center"
+                >
+                  <FileSpreadsheet className="w-4 h-4 mr-1.5" />
+                  Export Excel (.xlsx)
+                </button>
+              </div>
             </div>
           </div>
 
@@ -247,12 +320,30 @@ export default function ReportsPage() {
               ) : (
                 loans.map((loan) => (
                   <div key={loan.id} className="p-4 space-y-3 hover:bg-slate-50/50 transition-colors">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold block">TANGGAL PINJAM</span>
-                        <span className="text-xs font-bold text-slate-800">{new Date(loan.tglPinjam).toLocaleDateString('id-ID')}</span>
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedLoanIds.includes(loan.id)}
+                          onChange={() => toggleSelectLoan(loan.id)}
+                          className="mt-1 rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                        />
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-bold block">TANGGAL PINJAM</span>
+                          <span className="text-xs font-bold text-slate-800">{new Date(loan.tglPinjam).toLocaleDateString('id-ID')}</span>
+                        </div>
                       </div>
-                      {getStatusBadge(loan.status)}
+                      <div className="flex items-center gap-2">
+                        {getStatusBadge(loan.status)}
+                        <button
+                          onClick={() => handleDeleteLoans([loan.id])}
+                          disabled={deleting}
+                          title="Hapus riwayat"
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition-colors disabled:opacity-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="text-[10px] text-slate-505 font-semibold bg-slate-50 p-2.5 rounded-xl border border-slate-150 space-y-1.5">
@@ -278,26 +369,44 @@ export default function ReportsPage() {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/50 font-bold text-slate-400">
+                    <th className="p-4 w-10">
+                      <input
+                        type="checkbox"
+                        checked={loans.length > 0 && selectedLoanIds.length === loans.length}
+                        onChange={toggleSelectAll}
+                        title="Pilih semua"
+                        className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                      />
+                    </th>
                     <th className="p-4">Tanggal Pinjam</th>
                     <th className="p-4">Peminjam / Dept</th>
                     <th className="p-4">Unit TV</th>
                     <th className="p-4">Tgl Pengembalian</th>
                     <th className="p-4">Status</th>
                     <th className="p-4">Penyetuju</th>
+                    <th className="p-4 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loading && loans.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="p-8 text-center text-slate-450 font-semibold">Memuat laporan...</td>
+                      <td colSpan="8" className="p-8 text-center text-slate-450 font-semibold">Memuat laporan...</td>
                     </tr>
                   ) : loans.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="p-8 text-center text-slate-450 font-semibold">Tidak ada data peminjaman sesuai filter.</td>
+                      <td colSpan="8" className="p-8 text-center text-slate-450 font-semibold">Tidak ada data peminjaman sesuai filter.</td>
                     </tr>
                   ) : (
                     loans.map((loan) => (
                       <tr key={loan.id} className="hover:bg-slate-50/30 transition-colors font-semibold text-slate-700">
+                        <td className="p-4">
+                          <input
+                            type="checkbox"
+                            checked={selectedLoanIds.includes(loan.id)}
+                            onChange={() => toggleSelectLoan(loan.id)}
+                            className="rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                          />
+                        </td>
                         <td className="p-4 text-slate-700">
                           {new Date(loan.tglPinjam).toLocaleDateString('id-ID')}
                         </td>
@@ -320,6 +429,16 @@ export default function ReportsPage() {
                         </td>
                         <td className="p-4 text-slate-500 font-semibold">
                           {loan.approver?.nama || '-'}
+                        </td>
+                        <td className="p-4 text-right">
+                          <button
+                            onClick={() => handleDeleteLoans([loan.id])}
+                            disabled={deleting}
+                            title="Hapus riwayat"
+                            className="p-2 rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors disabled:opacity-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </td>
                       </tr>
                     ))
